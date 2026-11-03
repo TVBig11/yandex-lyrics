@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Настройки — Тексты песен для Яндекс Музыки</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>Тексты песен для Яндекс Музыки</h1>
+
+    <section>
+      <h2>Источники текста</h2>
+      <label class="check">
+        <input type="checkbox" id="yandexLyrics">
+        Брать текст с таймингами у самой Яндекс Музыки
+      </label>
+      <p class="hint">
+        Плеер загружает свой текст, только когда открыт режим «Текст». Поэтому при смене трека
+        расширение на секунду незаметно открывает его и сразу закрывает. Если текста в Яндексе нет,
+        расширение ищет его в LRCLIB, а затем через DeepSeek.
+      </p>
+    </section>
+
+    <section>
+      <h2>Перевод</h2>
+      <label class="check">
+        <input type="checkbox" id="translate">
+        Переводить текст песни
+      </label>
+      <label class="row">
+        Язык перевода
+        <select id="targetLang"></select>
+      </label>
+    </section>
+
+    <section>
+      <h2>Воспроизведение</h2>
+      <label class="check">
+        <input type="checkbox" id="holdUntilReady">
+        Ставить новый трек на паузу, пока ищутся текст и перевод
+      </label>
+      <p class="hint">
+        Когда начинается трек, для которого ещё нет сохранённого текста и перевода,
+        расширение ставит его на паузу и включает снова, как только всё готово, — с начала трека.
+        Если ждать надоело, просто нажмите воспроизведение сами.
+      </p>
+    </section>
+
+    <section>
+      <h2>Внешний вид</h2>
+      <label class="row">
+        Размер шрифта текста
+        <select id="fontSize"></select>
+      </label>
+      <label class="check spaced">
+        <input type="checkbox" id="karaoke">
+        Подсвечивать текущую строку, а где есть пословные тайминги — и слова
+      </label>
+      <label class="check">
+        <input type="checkbox" id="autoScroll">
+        Прокручивать текст вслед за песней
+      </label>
+      <p class="hint">
+        Работает для текстов с таймингами из LRCLIB. Если прокрутить текст вручную,
+        автопрокрутка на несколько секунд уступает вам.
+      </p>
+    </section>
+
+    <section>
+      <h2>Тайминги по звуку</h2>
+      <label class="check">
+        <input type="checkbox" id="whisperTimings">
+        Формирование таймингов (экспериментальное)
+      </label>
+      <p class="hint">
+        В боковой панели появится кнопка «Тайминги». По ней расширение ставит трек на паузу,
+        собирает его звук (перематывая трек или скачивая его файл ещё раз), распознаёт слова
+        моделью Whisper прямо в браузере
+        и привязывает к ним строки текста. Затем трек играет с начала уже с новыми таймингами.
+        Прежние тайминги, если они были, заменяются. Модель скачивается с Hugging Face один раз
+        и хранится в кеше браузера.
+      </p>
+      <fieldset id="whisperOptions" class="options">
+        <label class="row">
+          Модель
+          <select id="whisperModel">
+            <option value="tiny">tiny — быстрая, неточная</option>
+            <option value="base">base — средняя</option>
+            <option value="small">small — точнее, медленнее</option>
+          </select>
+        </label>
+        <label class="row">
+          Вычисления
+          <select id="whisperDevice">
+            <option value="mixed">кодировщик на WebGPU, декодер на WASM</option>
+            <option value="webgpu">WebGPU (видеокарта)</option>
+            <option value="wasm">WASM (процессор)</option>
+          </select>
+        </label>
+        <label class="row">
+          Точность
+          <select id="whisperPrecision">
+            <option value="auto">авто</option>
+            <option value="fp32">fp32 — полная</option>
+            <option value="fp16">fp16 — половинная (нужен shader-f16)</option>
+            <option value="q8">q8 — 8 бит</option>
+            <option value="q4">q4 — 4 бита</option>
+          </select>
+        </label>
+        <label class="row">
+          Кеш буферов WebGPU
+          <select id="whisperBufferCache">
+            <option value="">по умолчанию</option>
+            <option value="disabled">отключён — меньше памяти видеокарты</option>
+            <option value="lazyRelease">освобождать после каждого запуска</option>
+            <option value="simple">простой</option>
+          </select>
+        </label>
+        <label class="row">
+          Язык песни
+          <select id="whisperLanguage">
+            <option value="">определить</option>
+            <option value="ru">русский</option>
+            <option value="en">английский</option>
+            <option value="es">испанский</option>
+            <option value="de">немецкий</option>
+            <option value="fr">французский</option>
+            <option value="it">итальянский</option>
+            <option value="pt">португальский</option>
+            <option value="uk">украинский</option>
+          </select>
+        </label>
+        <p class="hint">
+          «Авто» в точности: на видеокарте кодировщик fp32 и декодер q4, на процессоре — q8,
+          при раздельных вычислениях — fp32 и q8. Кеш буферов действует, только когда
+          все вычисления идут на WebGPU. Язык «определить» берётся из текста песни (или из того,
+          что определил перевод); сам Whisper определяет язык, только если его не знает и расширение.
+        </p>
+      </fieldset>
+    </section>
+
+    <section>
+      <h2>DeepSeek</h2>
+      <label class="check">
+        <input type="checkbox" id="closeDeepSeekTab">
+        Закрывать вкладку DeepSeek после запросов
+      </label>
+      <p class="hint">
+        Если вкладка остаётся открытой, следующий запрос выполняется быстрее:
+        не нужно заново загружать сайт.
+      </p>
+    </section>
+
+    <section>
+      <h2>Сохранённые тексты и переводы</h2>
+      <p class="hint">
+        Найденные тексты, переводы и рассчитанные тайминги хранятся в расширении, чтобы не запрашивать
+        и не рассчитывать одну песню дважды. Перевести заново одну песню можно кнопкой «Заново»
+        в боковой панели (рассчитанные тайминги она тоже сбрасывает); текст, полученный
+        от Яндекс Музыки, она не сбрасывает. После полной очистки текст Яндекса до перезапуска Firefox
+        берётся из памяти расширения: плеер загружает текст каждого трека только один раз.
+      </p>
+      <button id="clearCache" type="button">Очистить всё сохранённое</button>
+      <span id="cacheInfo" class="hint"></span>
+    </section>
+
+    <p id="saved" class="saved" hidden>Сохранено</p>
+  </main>
+
+  <script src="../settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

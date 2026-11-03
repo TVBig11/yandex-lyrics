@@ -1,0 +1,179 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --muted: #6b6b6b;
+  --line: #e4e4e4;
+  --accent: #ffcc00;
+  --card: #f5f5f5;
+  --lyrics-size: 15px;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1b22;
+    --fg: #f0f0f4;
+    --muted: #a0a0ab;
+    --line: #3a3944;
+    --card: #2b2a33;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.empty {
+  padding: 24px 4px;
+  text-align: center;
+}
+.empty p { margin: 0 0 8px; }
+.hint { color: var(--muted); font-size: 13px; }
+
+.track {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cover {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--card);
+}
+
+.meta { min-width: 0; }
+.title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.artist { overflow-wrap: anywhere; }
+.album { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+.state {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--card);
+  color: var(--muted);
+}
+.state:empty { display: none; }
+.state.playing { background: var(--accent); color: #1a1a1a; }
+
+.lyrics-status {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  text-align: center;
+}
+.lyrics-status:empty { display: none; }
+
+.lyrics-source {
+  margin: 10px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lyrics-source:empty { display: none; }
+
+.lyrics-source.unverified { color: #b26b00; }
+@media (prefers-color-scheme: dark) {
+  .lyrics-source.unverified { color: #e0a040; }
+}
+
+.timings-status {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.timings-status:empty { display: none; }
+.timings-status.error { color: #c0392b; }
+@media (prefers-color-scheme: dark) {
+  .timings-status.error { color: #ff7b6b; }
+}
+
+.translation-status {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.translation-status:empty { display: none; }
+
+.lyrics .line { margin: 0 0 8px; }
+.lyrics .orig { font-size: var(--lyrics-size); }
+.lyrics .tr { color: var(--muted); font-size: calc(var(--lyrics-size) - 1px); }
+
+/* Подсветка по таймингам: прошедшие строки приглушены, текущая выделена полосой слева */
+.lyrics.synced .line {
+  margin-left: -10px;
+  padding-left: 7px;
+  border-left: 3px solid transparent;
+  transition: opacity 0.25s, border-color 0.25s;
+}
+.lyrics.synced .line.past { opacity: 0.5; }
+.lyrics.synced .line.active { border-left-color: var(--accent); }
+.lyrics.synced .line.active .orig { font-weight: 600; }
+.lyrics.synced .line.active .tr { color: var(--fg); }
+/* Пословная подсветка: ещё не спетые слова текущей строки приглушены */
+.lyrics.synced .line.active.has-words .w { color: var(--muted); transition: color 0.1s; }
+.lyrics.synced .line.active.has-words .w.sung { color: var(--fg); }
+
+.position-debug { margin-top: 8px; }
+.copy-debug {
+  margin-top: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -4px 0 8px;
+}
+.toolbar button {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toolbar button:hover { color: var(--fg); border-color: var(--muted); }
+.toolbar button:disabled { opacity: 0.5; cursor: default; }
+.toolbar button:disabled:hover { color: var(--muted); border-color: var(--line); }
+/* Пустая строка в тексте разделяет куплеты */
+.lyrics .gap { height: 14px; }
+
+.debug {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.debug summary { cursor: pointer; }
+.debug pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  background: var(--card);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

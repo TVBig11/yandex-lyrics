@@ -1,0 +1,13 @@
+# Черновые папки со сборкой lib/ и кэшем моделей Whisper
+/vendor-build*/
+node_modules/
+models-cache/
+
+# Копии прежних основных сборок
+/backup-*/
+
+# Служебное
+Thumbs.db
+.DS_Store
+desktop.ini
+*.log

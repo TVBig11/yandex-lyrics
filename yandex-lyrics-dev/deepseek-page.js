@@ -1,0 +1,158 @@
+// Работает на странице chat.deepseek.com во вкладке, которую открыло расширение.
+// По команде фонового скрипта вводит запрос в чат, ждёт, пока DeepSeek допишет ответ,
+// и возвращает его текст.
+//
+// Селекторы взяты из deepseek_web_client.py (проект «Библиотека Шипунова», сентябрь 2026):
+// .ds-button--primary, .ds-toggle-button и .ds-assistant-message-main-content — собственные
+// классы компонентов DeepSeek, они переживают перевыпуски сайта лучше хешированных имён.
+// При серьёзной переделке интерфейса их придётся обновить.
+(() => {
+  // По этому номеру фоновый скрипт отличает свежезагруженную страницу от старой
+  const instanceId = Math.random().toString(36).slice(2);
+
+  // Во время генерации кнопка отправки показывает квадратик «стоп»; это начало его пути в SVG
+  const STOP_ICON_MARKER = 'M2 4.88';
+  const ANSWER_TIMEOUT_MS = 180000;
+  // Ответ считается законченным, если его текст столько времени не менялся
+  const STABLE_MS = 3000;
+  const MAX_CONTINUE_CLICKS = 2;
+
+  const DEEP_THINK_RE = /Глубокое мышление|DeepThink/i;
+  const SEARCH_RE = /Поиск|Search/i;
+  const CONTINUE_RE = /^\s*(Continue|Продолжить)\s*$/i;
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function waitFor(check, timeoutMs, stepMs = 500) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const value = check();
+      if (value) return value;
+      await sleep(stepMs);
+    }
+    return null;
+  }
+
+  function isLoginPage() {
+    return /sign_in|login/i.test(location.pathname) || Boolean(document.querySelector('input[type="password"]'));
+  }
+
+  function textarea() {
+    return document.querySelector('textarea');
+  }
+
+  // Кнопку отправки ищем рядом с полем ввода, поднимаясь от него вверх
+  function sendButton() {
+    let el = textarea();
+    for (let up = 0; up < 8 && el; up++, el = el.parentElement) {
+      const btn = el.querySelector('.ds-button--primary');
+      if (btn) return btn;
+    }
+    return document.querySelector('.ds-button--primary');
+  }
+
+  function isDisabled(btn) {
+    return /disabled/.test(btn.className) || btn.getAttribute('aria-disabled') === 'true' || btn.disabled;
+  }
+
+  function isGenerating() {
+    const btn = sendButton();
+    return Boolean(btn && btn.innerHTML.includes(STOP_ICON_MARKER));
+  }
+
+  function answerElements() {
+    const main = document.querySelectorAll('.ds-assistant-message-main-content');
+    return main.length ? main : document.querySelectorAll('.ds-markdown');
+  }
+
+  function lastAnswerText() {
+    const all = answerElements();
+    const el = all[all.length - 1];
+    return el ? (el.innerText || el.textContent || '').trim() : '';
+  }
+
+  function continueButton() {
+    return Array.from(document.querySelectorAll('.ds-button, button, [role="button"]'))
+      .find((el) => CONTINUE_RE.test(el.textContent)) || null;
+  }
+
+  // Включает или выключает переключатель под полем ввода («Глубокое мышление», «Поиск»)
+  function setToggle(re, wanted) {
+    const btn = Array.from(document.querySelectorAll('.ds-toggle-button')).find((el) => re.test(el.textContent));
+    if (btn && /selected/.test(btn.className) !== wanted) btn.click();
+  }
+
+  function typeText(field, text) {
+    field.focus();
+    field.select();
+    document.execCommand('insertText', false, text);
+    if (field.value !== text) {
+      // Запасной путь: из content script присваивание value идёт в обход обёртки React,
+      // поэтому React заметит изменение по событию input
+      field.value = text;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  function fail(code, error) {
+    return { ok: false, code, error };
+  }
+
+  async function ask(prompt, search) {
+    if (isLoginPage()) return fail('login', 'Нужно войти в DeepSeek: откройте chat.deepseek.com в Firefox и выполните вход.');
+    const field = await waitFor(textarea, 20000);
+    if (!field) return fail('ui', 'На странице DeepSeek не найдено поле ввода.');
+
+    // Глубокое мышление для перевода не нужно и сильно замедляет ответ;
+    // поиск в интернете включаем, только когда ищем сам текст песни
+    setToggle(DEEP_THINK_RE, false);
+    setToggle(SEARCH_RE, search);
+    await sleep(300);
+
+    const before = answerElements().length;
+    typeText(field, prompt);
+
+    const btn = await waitFor(() => {
+      const b = sendButton();
+      return b && !isDisabled(b) ? b : null;
+    }, 10000, 300);
+    if (!btn) return fail('ui', 'Кнопка отправки в DeepSeek не стала активной.');
+    btn.click();
+
+    const started = await waitFor(() => isGenerating() || answerElements().length > before, 15000);
+    if (!started) return fail('ui', 'Запрос не отправился: DeepSeek не начал отвечать.');
+
+    const deadline = Date.now() + ANSWER_TIMEOUT_MS;
+    let lastText = '';
+    let stableSince = Date.now();
+    let continueClicks = 0;
+    while (Date.now() < deadline) {
+      await sleep(1000);
+
+      // DeepSeek иногда обрывает длинный ответ и предлагает «Продолжить»
+      const cont = !isGenerating() && continueButton();
+      if (cont && continueClicks < MAX_CONTINUE_CLICKS) {
+        continueClicks++;
+        cont.click();
+        stableSince = Date.now();
+        continue;
+      }
+
+      const text = answerElements().length > before ? lastAnswerText() : '';
+      if (text !== lastText) {
+        lastText = text;
+        stableSince = Date.now();
+      } else if (text && !isGenerating() && Date.now() - stableSince >= STABLE_MS) {
+        return { ok: true, text };
+      }
+    }
+    return fail('timeout', 'DeepSeek не закончил отвечать за 3 минуты.');
+  }
+
+  browser.runtime.onMessage.addListener((msg) => {
+    if (msg.type === 'deepseek-ping') {
+      return Promise.resolve({ instanceId, ready: Boolean(textarea()), login: isLoginPage() });
+    }
+    if (msg.type === 'deepseek-ask') return ask(msg.prompt, Boolean(msg.search));
+  });
+})();

@@ -1,0 +1,9 @@
+# Текстовые файлы — в репозитории и в рабочей копии с переводами строк LF
+* text=auto eol=lf
+
+# Двоичные файлы
+*.wasm binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.ico binary

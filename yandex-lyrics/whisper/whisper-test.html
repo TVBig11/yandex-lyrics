@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Проверка Whisper</title>
+  <link rel="stylesheet" href="whisper-test.css">
+</head>
+<body>
+  <h1>Проверка распознавания Whisper</h1>
+  <p class="hint">Отладочная страница: распознаёт звук текущего трека и сопоставляет слова с найденным текстом.
+    Звук берётся из памяти расширения: для режима MediaSource сначала нажмите «Собрать трек перемоткой»
+    в «Диагностике» боковой панели. Модель скачивается с Hugging Face один раз и сохраняется в кеше браузера.</p>
+
+  <section class="track">
+    <div id="track">Трек: —</div>
+    <div id="lyrics-info"></div>
+  </section>
+
+  <section class="controls">
+    <label>Модель
+      <select id="model">
+        <option value="tiny">tiny — быстрая, неточная (≈ 40 МБ на WASM, 115 МБ на WebGPU)</option>
+        <option value="base" selected>base — средняя (≈ 75 МБ / 200 МБ)</option>
+        <option value="small">small — точнее, медленнее (≈ 240 МБ / 560 МБ)</option>
+      </select>
+    </label>
+    <label>Вычисления
+      <select id="device">
+        <option value="auto" selected>авто (WebGPU, если есть)</option>
+        <option value="webgpu">WebGPU (видеокарта)</option>
+        <option value="wasm">WASM (процессор)</option>
+        <option value="mixed">смешанно: кодировщик на WebGPU, декодер на WASM</option>
+      </select>
+    </label>
+    <label>Точность
+      <select id="precision">
+        <option value="auto" selected>авто (WebGPU: fp32 + q4, WASM: q8, смешанно: fp32 + q8)</option>
+        <option value="fp32">fp32 — полная, самые большие файлы</option>
+        <option value="fp16">fp16 — половинная (нужен shader-f16)</option>
+        <option value="q8">q8 — 8 бит</option>
+        <option value="q4">q4 — 4 бита, самые маленькие файлы</option>
+      </select>
+    </label>
+    <label>Кеш буферов WebGPU
+      <select id="buffer-cache">
+        <option value="" selected>по умолчанию</option>
+        <option value="disabled">отключён — меньше памяти видеокарты</option>
+        <option value="lazyRelease">освобождать после каждого запуска</option>
+        <option value="simple">простой</option>
+      </select>
+    </label>
+    <label>Язык
+      <select id="language">
+        <option value="">определить</option>
+        <option value="ru">русский</option>
+        <option value="en">английский</option>
+        <option value="es">испанский</option>
+        <option value="de">немецкий</option>
+        <option value="fr">французский</option>
+        <option value="it">итальянский</option>
+        <option value="pt">португальский</option>
+        <option value="uk">украинский</option>
+      </select>
+    </label>
+    <label>Длина
+      <select id="length">
+        <option value="30">первые 30 с — быстрая проверка</option>
+        <option value="60">первые 60 с</option>
+        <option value="0" selected>весь трек</option>
+      </select>
+    </label>
+    <button id="run" type="button">Распознать текущий трек</button>
+    <button id="stop" type="button" disabled>Стоп</button>
+    <button id="copy" type="button" disabled>Скопировать отчёт</button>
+  </section>
+
+  <div id="status" class="status">WebGPU: проверяю…</div>
+  <progress id="progress" max="100" value="0" hidden></progress>
+
+  <h2>Отчёт</h2>
+  <pre id="report">—</pre>
+
+  <h2>Строки текста и найденное время</h2>
+  <table id="lines"></table>
+
+  <details>
+    <summary>Распознанные слова</summary>
+    <div id="words" class="words"></div>
+  </details>
+
+  <script src="align.js"></script>
+  <script type="module" src="whisper-test.js"></script>
+</body>
+</html>

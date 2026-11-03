@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --muted: #777;
+  --line: #8884;
+  --ok: #2e7d32;
+  --bad: #c62828;
+}
+
+body {
+  font: 14px/1.45 system-ui, sans-serif;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+h1 { font-size: 20px; margin: 0 0 8px; }
+h2 { font-size: 16px; margin: 20px 0 6px; }
+.hint { color: var(--muted); margin: 0 0 12px; }
+
+.track { margin-bottom: 12px; }
+#lyrics-info { color: var(--muted); }
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+.controls label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.controls select, .controls button { font-size: 14px; padding: 4px 8px; }
+
+.status { min-height: 1.5em; }
+progress { width: 100%; }
+
+pre {
+  white-space: pre-wrap;
+  background: #8881;
+  padding: 8px;
+  border-radius: 4px;
+}
+
+table { border-collapse: collapse; width: 100%; }
+td { border-bottom: 1px solid var(--line); padding: 2px 6px; vertical-align: top; }
+td.time { white-space: nowrap; font-variant-numeric: tabular-nums; width: 1%; }
+td.err.ok { color: var(--ok); }
+td.err.bad { color: var(--bad); }
+
+.words { font-size: 13px; line-height: 1.8; }
+.words span { margin-right: 6px; }
+.words small { color: var(--muted); }

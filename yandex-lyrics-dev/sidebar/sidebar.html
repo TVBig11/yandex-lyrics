@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Текст песни</title>
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <nav class="toolbar">
+    <button id="timings" type="button" title="Поставить трек на паузу, собрать его звук (перемоткой или повторной загрузкой файла), распознать слова моделью Whisper и рассчитать по ним тайминги строк (прежние тайминги заменяются). Затем трек играет с начала" hidden>⏱ Тайминги</button>
+    <button id="refresh" type="button" title="Найти текст и перевести заново, не глядя на сохранённое (текст Яндекс Музыки сохраняется — он точный)" hidden>↻ Заново</button>
+    <button id="settings" type="button" title="Открыть настройки расширения">⚙ Настройки</button>
+  </nav>
+
+  <section id="empty" class="empty">
+    <p>Сейчас ничего не играет.</p>
+    <p class="hint">Откройте Яндекс Музыку и включите любой трек — он появится здесь.</p>
+  </section>
+
+  <section id="now" class="now" hidden>
+    <header class="track">
+      <img id="cover" class="cover" alt="" hidden>
+      <div class="meta">
+        <div id="title" class="title"></div>
+        <div id="artist" class="artist"></div>
+        <div id="album" class="album"></div>
+        <span id="state" class="state"></span>
+      </div>
+    </header>
+
+    <div id="timings-status" class="timings-status"></div>
+    <div id="lyrics-status" class="lyrics-status"></div>
+    <div id="lyrics-source" class="lyrics-source"></div>
+    <div id="translation-status" class="translation-status"></div>
+    <div id="lyrics" class="lyrics"></div>
+  </section>
+
+  <details class="debug">
+    <summary>Диагностика</summary>
+    <button id="copy-debug" type="button" class="copy-debug">Скопировать диагностику</button>
+    <button id="decode-test" type="button" class="copy-debug" title="Склеить загруженные плеером куски звука текущего трека и попробовать расшифровать их (разведка для таймингов по звуку)">Проверить расшифровку звука</button>
+    <button id="seek-collect" type="button" class="copy-debug" title="На паузе перематывать трек, пока плеер не подкачает его целиком, вернуть на 0 и расшифровать собранное (разведка для таймингов по звуку)">Собрать трек перемоткой</button>
+    <button id="whisper-test" type="button" class="copy-debug" title="Открыть страницу проверки распознавания звука текущего трека моделью Whisper">Проверка Whisper</button>
+    <div id="decode-result" class="position-debug"></div>
+    <div id="position-debug" class="position-debug">Позиция: плеер её пока не прислал</div>
+    <pre id="debug">нет данных</pre>
+  </details>
+
+  <script src="../settings.js"></script>
+  <script src="sidebar.js"></script>
+</body>
+</html>

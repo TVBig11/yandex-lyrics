@@ -1,0 +1,100 @@
+{
+  "manifest_version": 2,
+  "name": "Тексты песен для Яндекс Музыки",
+  "version": "1.1.0",
+  "description": "Показывает текст песни, играющей в Яндекс Музыке, с переводом и подсветкой строк в боковой панели Firefox.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "yandex-lyrics@local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent"
+        ]
+      }
+    }
+  },
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "permissions": [
+    "storage",
+    "https://lrclib.net/*",
+    "webRequest",
+    "webRequestBlocking",
+    "*://api.music.yandex.ru/*",
+    "*://api.music.yandex.com/*",
+    "*://api.music.yandex.by/*",
+    "*://api.music.yandex.kz/*",
+    "*://api.music.yandex.uz/*",
+    "*://api.music.yandex.net/*",
+    "*://*.mds.yandex.net/*",
+    "*://*.strm.yandex.net/*",
+    "*://*.music.yandex.ru/*",
+    "*://*.music.yandex.com/*",
+    "*://*.music.yandex.by/*",
+    "*://*.music.yandex.kz/*",
+    "*://*.music.yandex.uz/*"
+  ],
+  "background": {
+    "scripts": [
+      "settings.js",
+      "lrclib.js",
+      "deepseek.js",
+      "yandex.js",
+      "direct-audio.js",
+      "whisper/align.js",
+      "whisper/timings.js",
+      "background.js"
+    ]
+  },
+  "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.music.yandex.ru/*",
+        "*://*.music.yandex.com/*",
+        "*://*.music.yandex.by/*",
+        "*://*.music.yandex.kz/*",
+        "*://*.music.yandex.uz/*"
+      ],
+      "js": [
+        "mp4.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
+        "deepseek-page.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_action": {
+    "default_title": "Текст песни",
+    "default_icon": "icons/icon.svg"
+  },
+  "sidebar_action": {
+    "default_title": "Текст песни",
+    "default_panel": "sidebar/sidebar.html",
+    "default_icon": "icons/icon.svg",
+    "open_at_install": true
+  },
+  "commands": {
+    "_execute_sidebar_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+L"
+      },
+      "description": "Показать или скрыть панель с текстом песни"
+    }
+  }
+}
