@@ -275,7 +275,8 @@ async function makeTimings() {
     if (!alive()) return;
     let bytes = collected.bytes;
     let bytesBase64 = collected.bytesBase64;
-    if (collected.mode === 'direct') bytes = await directTrackBytes(collected.src, step);
+    if (collected.info) step(collected.info);
+    if (collected.mode === 'direct' && !bytesBase64) bytes = await directTrackBytes(collected.src, step);
     // Chrome передаёт сообщения через JSON, поэтому в offscreen-документ байты идут строкой
     if (PLATFORM.offscreen && bytes && !bytesBase64) bytesBase64 = bytesToBase64(bytes);
     if (!alive()) return;

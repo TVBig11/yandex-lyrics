@@ -501,6 +501,25 @@
     } else if (data.command === 'collect-bytes') {
       // Байты передаём как есть: postMessage копирует типизированный массив
       post({ kind: 'collect-bytes', id: data.id, bytes: collectBytes() });
+    } else if (data.command === 'fetch-audio') {
+      // Просим страницу скачать файл сама: её запрос проходит через service worker плеера,
+      // который отдаёт уже расшифрованный звук
+      (async () => {
+        try {
+          const res = await fetch(data.url, { credentials: 'include' });
+          const buffer = await res.arrayBuffer();
+          post({
+            kind: 'audio-bytes',
+            id: data.id,
+            status: res.status,
+            bytes: new Uint8Array(buffer),
+            contentType: res.headers.get('content-type') || '',
+            range: res.headers.get('content-range') || '',
+          });
+        } catch (e) {
+          post({ kind: 'audio-bytes', id: data.id, error: String((e && e.message) || e) });
+        }
+      })();
     }
   });
 

@@ -274,8 +274,28 @@
     await sleep(500);
     postCommand('pause');
     if (state.mode !== 'MediaSource') {
-      // Прямой файл: фон скачает его сам по адресу аудиоэлемента
-      return { ok: true, mode: 'direct', src: state.src || '' };
+      // Прямой файл: просим страницу скачать его сама — её service worker отдаёт расшифрованный
+      // звук, а запрос из расширения получает шифр (crypt в адресе)
+      if (state.src) {
+        const fetched = await askPage('fetch-audio', { url: state.src }, 120000);
+        const bytes = fetched && fetched.bytes;
+        if (bytes && bytes.length) {
+          return {
+            ok: true,
+            mode: 'direct',
+            bytesBase64: bytesToBase64(bytes),
+            bytesLength: bytes.length,
+            info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, тип ${fetched.contentType || '—'}`,
+          };
+        }
+        return {
+          ok: true,
+          mode: 'direct',
+          src: state.src,
+          info: fetched && fetched.error ? 'страница не смогла скачать: ' + fetched.error : '',
+        };
+      }
+      return { ok: true, mode: 'direct', src: '' };
     }
     const collected = await collectTrack();
     if (!collected.ok) return { ok: false, error: 'не удалось собрать трек: ' + collected.error };
