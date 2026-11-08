@@ -264,54 +264,82 @@
     }
   }
 
+  // Похоже ли, что пришли не звук, а шифр: у MP4 в начале ftyp/moov/mdat, у ADTS — синхробайт
+  function looksEncrypted(bytes) {
+    if (!bytes || bytes.length < 12) return true;
+    const tag = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+    if (['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide', 'styp'].includes(tag)) return false;
+    if (bytes[0] === 0xFF && (bytes[1] & 0xF0) === 0xF0) return false; // ADTS (AAC)
+    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return false; // ID3
+    return true;
+  }
+
   // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
   async function collectForTimings() {
     const reply = await askPage('collect-state');
     const state = reply && reply.state;
     if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
     postCommand('pause');
-    postCommand('seek', { time: 0 });
-    await sleep(500);
-    postCommand('pause');
-    if (state.mode !== 'MediaSource') {
-      // Прямой файл: просим страницу скачать его сама — её service worker отдаёт расшифрованный
-      // звук, а запрос из расширения получает шифр (crypt в адресе)
-      if (state.src) {
-        const fetched = await askPage('fetch-audio', { url: state.src }, 120000);
-        const bytes = fetched && fetched.bytes;
-        if (bytes && bytes.length) {
-          return {
-            ok: true,
-            mode: 'direct',
-            bytesBase64: bytesToBase64(bytes),
-            bytesLength: bytes.length,
-            info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, тип ${fetched.contentType || '—'}`,
-          };
-        }
+    if (state.mode === 'MediaSource') {
+      postCommand('seek', { time: 0 });
+      await sleep(500);
+      postCommand('pause');
+      const collected = await collectTrack();
+      if (!collected.ok) return { ok: false, error: 'не удалось собрать трек: ' + collected.error };
+      if (collected.collectedUntil < collected.trackSeconds - COLLECT_END_SLACK_S) {
+        return {
+          ok: false,
+          error: `трек собран не целиком: до ${collected.collectedUntil} с из ${collected.trackSeconds} с`,
+        };
+      }
+      return {
+        ok: true,
+        mode: 'MediaSource',
+        bytesBase64: bytesToBase64(collected.bytes),
+        bytesLength: collected.bytes.length,
+      };
+    }
+
+    // Прямой файл: просим страницу скачать его сама — так файл идёт через её запросы
+    if (state.src) {
+      const fetched = await askPage('fetch-audio', { url: state.src }, 120000);
+      const bytes = fetched && fetched.bytes;
+      if (bytes && bytes.length && !looksEncrypted(bytes)) {
         return {
           ok: true,
           mode: 'direct',
-          src: state.src,
-          info: fetched && fetched.error ? 'страница не смогла скачать: ' + fetched.error : '',
+          bytesBase64: bytesToBase64(bytes),
+          bytesLength: bytes.length,
+          info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ`,
         };
       }
-      return { ok: true, mode: 'direct', src: '' };
-    }
-    const collected = await collectTrack();
-    if (!collected.ok) return { ok: false, error: 'не удалось собрать трек: ' + collected.error };
-    if (collected.collectedUntil < collected.trackSeconds - COLLECT_END_SLACK_S) {
+      // Пришёл шифр: пробуем перевести плеер в MediaSource — там расшифровка внутри плеера
+      postCommand('seek', { time: 0 });
+      postCommand('play');
+      await sleep(2500);
+      postCommand('pause');
+      const again = await askPage('collect-state');
+      if (again && again.state && again.state.mode === 'MediaSource') {
+        postCommand('pause');
+        await sleep(300);
+        const collected = await collectTrack();
+        if (collected.ok) {
+          return {
+            ok: true,
+            mode: 'MediaSource',
+            bytesBase64: bytesToBase64(collected.bytes),
+            bytesLength: collected.bytes.length,
+            info: 'плеер перешёл на MediaSource',
+          };
+        }
+      }
       return {
         ok: false,
-        error: `трек собран не целиком: до ${collected.collectedUntil} с из ${collected.trackSeconds} с`,
+        error: 'плеер отдаёт этот трек зашифрованным (режим «прямой файл»), '
+          + 'и перевести его в MediaSource не получилось — тайминги для него недоступны',
       };
     }
-    // Chrome передаёт сообщения через JSON — байты отправляем строкой base64
-    return {
-      ok: true,
-      mode: 'MediaSource',
-      bytesBase64: bytesToBase64(collected.bytes),
-      bytesLength: collected.bytes.length,
-    };
+    return { ok: false, error: 'не удалось определить источник звука' };
   }
 
   // Uint8Array → base64, кусками: apply с огромным массивом падает по размеру стека
