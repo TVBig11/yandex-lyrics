@@ -72,7 +72,8 @@
   Важно: Chrome сам заводит глобальный `browser` как алиас `chrome`, но без `browserAction` —
   поэтому прокси ставится не по «пустоте» `browser`, а по отсутствию `browser.browserAction`.
 - Этапы порта: 1 — LRCLIB, DeepSeek, перевод, side panel; 2 — перехват текста Яндекса и года
-  альбома; 3 — сбор звука и тайминги. Сейчас готов этап 1.
+  альбома (в Chrome — хуки `fetch`/XHR в `page-bridge.js`, в Firefox — `webRequest`);
+  3 — сбор звука и тайминги. Готовы этапы 1 и 2.
 - `stubs.js` должен покрывать все имена, которые фон берёт из исключённых модулей. Проверка:
   в `background.js` не должно остаться обращений к тому, что объявлено только в `yandex.js`,
   `album-year.js`, `direct-audio.js`, `whisper/*`. Уже попадались `yearLog` и `yandexStep`.

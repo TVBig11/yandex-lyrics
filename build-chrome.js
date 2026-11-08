@@ -11,7 +11,7 @@ const OUT = path.join(ROOT, 'yandex-lyrics-chrome');
 // Общие файлы: берутся из отладочной сборки без изменений
 const SHARED = [
   'background.js', 'platform.js', 'settings.js', 'lrclib.js', 'deepseek.js', 'deepseek-page.js',
-  'icons', 'sidebar', 'options',
+  'album-year.js', 'icons', 'sidebar', 'options',
 ];
 
 fs.rmSync(OUT, { recursive: true, force: true });

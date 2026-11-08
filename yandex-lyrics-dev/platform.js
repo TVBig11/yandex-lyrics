@@ -20,9 +20,9 @@ if (typeof browser !== 'undefined' && !browser.browserAction && typeof browser.a
 const IS_CHROME = !browser.sidebarAction;
 const PLATFORM = {
   chrome: IS_CHROME,
-  yandexLyrics: !IS_CHROME, // перехват LRC-файлов плеера (этап 2 порта)
-  albumYear: !IS_CHROME,    // перехват JSON с годом альбома (этап 2)
-  timings: !IS_CHROME,      // сбор звука и Whisper (этап 3)
+  yandexLyrics: true,       // перехват LRC-файлов плеера: Firefox — webRequest, Chrome — хук fetch
+  albumYear: true,          // год альбома: Firefox — webRequest, Chrome — хук fetch
+  timings: !IS_CHROME,      // сбор звука и Whisper — пока только в Firefox (этап 3)
 };
 
 // Кнопка на панели инструментов: в Firefox переключает боковую панель,

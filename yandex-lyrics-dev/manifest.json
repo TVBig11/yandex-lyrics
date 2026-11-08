@@ -45,6 +45,7 @@
       "deepseek.js",
       "yandex.js",
       "album-year.js",
+      "album-year-intercept.js",
       "direct-audio.js",
       "whisper/align.js",
       "whisper/timings.js",

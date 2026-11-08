@@ -1,18 +1,15 @@
 // Год альбома для заголовка панели.
 //
 // В navigator.mediaSession года нет: там только название, исполнитель, альбом и обложка.
-// Год есть у Яндекса — у каждого трека в albums[] лежит year. Берём его сначала из ответов,
-// которые плеер и так загружает сам (очередь, сведения о треке, поиск): копируем их по ходу
-// передачи через webRequest и разбираем как JSON. Если перехват ничего не дал — спрашиваем
-// поиск API сами. Найденный год кешируем в storage.local по ключу песни, чтобы не спрашивать
-// дважды.
+// Год есть у Яндекса — у каждого трека в albums[] лежит year. Источники:
+//  - ответы плеера, которые он и так загружает (очередь, сведения о треке, поиск):
+//    в Firefox их копирует album-year-intercept.js через webRequest, в Chrome — page-bridge.js
+//    в мире страницы; оба передают сюда компактный список треков;
+//  - если ничего не пришло — свой запрос к поиску API.
+// Найденный год кешируется в storage.local по ключу песни, чтобы не спрашивать дважды.
 
 const ALBUM_YEAR_PREFIX = 'ay:';
 const ALBUM_YEAR_API = 'https://api.music.yandex.ru';
-// Ответы больше этого не разбираем: очередь целиком бывает в мегабайтах
-const ALBUM_YEAR_MAX_BYTES = 12 * 1024 * 1024;
-// Предохранитель на обход очень большого JSON
-const ALBUM_YEAR_MAX_NODES = 200000;
 // Ниже этого балла найденный поиском трек считаем другой песней
 const ALBUM_YEAR_MIN_SCORE = 5;
 const YEAR_LOG_LIMIT = 8;
@@ -54,96 +51,33 @@ function applyYearToCurrent(entries) {
   yearStep(`перехват ответа: «${entry.album}» · ${entry.year}`);
 }
 
-// Обход JSON в поисках треков: у них есть название, исполнители и список альбомов
-function scanTracks(root, visit) {
-  const stack = [root];
-  let budget = ALBUM_YEAR_MAX_NODES;
-  while (stack.length && budget-- > 0) {
-    const node = stack.pop();
-    if (!node || typeof node !== 'object') continue;
-    if (Array.isArray(node)) {
-      for (const value of node) stack.push(value);
-      continue;
+// tracks: [{ artist, title, albums: [{ album, year }] }] — то, что удалось вытащить из ответов
+// плеера. Возвращает true, если год текущего трека обновился.
+function rememberTrackYears(tracks) {
+  let touched = false;
+  for (const item of tracks || []) {
+    if (!item || typeof item.title !== 'string' || !Array.isArray(item.albums)) continue;
+    const key = songKey({ artist: item.artist || '', title: item.title });
+    const entries = yearBySong.get(key) || [];
+    let added = false;
+    for (const album of item.albums) {
+      if (!album || !album.year || !album.album) continue;
+      if (entries.some((entry) => entry.album === album.album && entry.year === album.year)) continue;
+      entries.push({ album: String(album.album), year: album.year });
+      added = true;
     }
-    if (typeof node.title === 'string' && Array.isArray(node.albums) && Array.isArray(node.artists)) {
-      visit(node);
-    }
-    for (const key in node) {
-      const value = node[key];
-      if (value && typeof value === 'object') stack.push(value);
+    if (!added) continue;
+    yearBySong.set(key, entries);
+    if (yearBySong.size > ALBUM_YEAR_SESSION_LIMIT) yearBySong.delete(yearBySong.keys().next().value);
+    if (current && current.track && songKey(current.track) === key) {
+      applyYearToCurrent(entries);
+      touched = true;
     }
   }
-}
-
-// Копирует ответ по ходу передачи, отдаёт странице без изменений и разбирает как JSON
-function readJsonResponse(requestId, onJson) {
-  let filter;
-  try {
-    filter = browser.webRequest.filterResponseData(requestId);
-  } catch {
-    return; // запрос уже разбирает кто-то другой
-  }
-  const chunks = [];
-  let size = 0;
-  let tooBig = false;
-  filter.ondata = (event) => {
-    filter.write(event.data);
-    if (tooBig) return;
-    size += event.data.byteLength;
-    if (size > ALBUM_YEAR_MAX_BYTES) {
-      tooBig = true; // такой ответ не нужен, но странице его отдаём целиком
-      chunks.length = 0;
-      return;
-    }
-    chunks.push(new Uint8Array(event.data));
-  };
-  filter.onstop = () => {
-    filter.close();
-    if (tooBig || !chunks.length) return;
-    try {
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.length;
-      }
-      const text = new TextDecoder('utf-8').decode(bytes);
-      if (!/^\s*[{[]/.test(text)) return; // не JSON (например, файл текста песни)
-      onJson(JSON.parse(text));
-    } catch {
-      // битый или неожиданный ответ — просто не используем
-    }
-  };
-  // Страница с service worker'ом иногда повторяет запрос в обход него — тогда здесь будет
-  // ошибка «ServiceWorker fallback redirection», а данные придут во втором запросе
-  filter.onerror = () => {};
+  return touched;
 }
 
 const artistNames = (item) => (item.artists || []).map((a) => (a && a.name) || '').join(', ');
-
-browser.webRequest.onBeforeRequest.addListener((details) => {
-  if (details.method !== 'GET' && details.method !== 'POST') return;
-  // Ответы с текстом песни разбирает yandex.js: второй фильтр на тот же запрос не поставить
-  if (/\/lyrics(?:[?#]|$)/.test(details.url)) return;
-  readJsonResponse(details.requestId, (data) => {
-    scanTracks(data, (item) => {
-      const key = songKey({ artist: artistNames(item), title: item.title });
-      const entries = yearBySong.get(key) || [];
-      let added = false;
-      for (const album of item.albums || []) {
-        if (!album || !album.year || !album.title) continue;
-        const title = String(album.title);
-        if (entries.some((entry) => entry.album === title && entry.year === album.year)) continue;
-        entries.push({ album: title, year: album.year });
-        added = true;
-      }
-      if (!added) return;
-      yearBySong.set(key, entries);
-      if (yearBySong.size > ALBUM_YEAR_SESSION_LIMIT) yearBySong.delete(yearBySong.keys().next().value);
-      if (current && current.track && songKey(current.track) === key) applyYearToCurrent(entries);
-    });
-  });
-}, { urls: ['*://api.music.yandex.*/*'], types: ['xmlhttprequest'] }, ['blocking']);
 
 // Насколько найденный поиском трек похож на играющий: название, исполнитель, альбом, длительность
 function albumYearScore(item, track) {
@@ -206,7 +140,10 @@ async function albumYearFor(track) {
     return saved;
   }
   const fromTraffic = pickYearEntry(yearBySong.get(key), track.album);
-  if (fromTraffic) return fromTraffic;
+  if (fromTraffic) {
+    yearStep(`из перехваченного: «${fromTraffic.album}» · ${fromTraffic.year}`);
+    return fromTraffic;
+  }
 
   if (!yearRequests.has(key)) {
     yearRequests.set(key, searchAlbumYear(track)

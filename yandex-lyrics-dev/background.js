@@ -162,15 +162,27 @@ function onYandexLyrics(lyrics) {
   rememberYandexLyrics(current.track, lyrics).then(() => reload({ dropCache: false, previous }));
 }
 
-// Текст с таймингами от Яндекса: из кеша или попросив плеер его загрузить
+// Текст с таймингами от Яндекса: из кеша или попросив плеер его загрузить.
+// Параллельные вызовы для одной песни делят один запрос: иначе «Текст» в плеере
+// открывался бы несколько раз подряд.
+const yandexFetches = new Map(); // songKey → Promise
+
 async function fetchYandexLyrics(track, run) {
-  // В Chrome перехвата ответов плеера ещё нет — источник не участвует
+  // Если в сборке нет перехвата текста Яндекса — источник не участвует
   if (!PLATFORM.yandexLyrics) return null;
-  const cacheKey = 'ym:' + songKey(track);
-  const cached = (await browser.storage.local.get(cacheKey))[cacheKey] || yandexSession.get(songKey(track));
+  const key = songKey(track);
+  const cacheKey = 'ym:' + key;
+  const cached = (await browser.storage.local.get(cacheKey))[cacheKey] || yandexSession.get(key);
   if (cached) return cached.status === 'found' ? cached : null; // { status: 'none' } — у Яндекса текста нет
   if (!settings.yandexLyrics || run !== activeRun || !current) return null;
+  if (yandexFetches.has(key)) return yandexFetches.get(key);
 
+  const request = requestYandexLyrics(track, run).finally(() => yandexFetches.delete(key));
+  yandexFetches.set(key, request);
+  return request;
+}
+
+async function requestYandexLyrics(track, run) {
   const tabId = current.tabId;
   let answer = null;
   try {
