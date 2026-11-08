@@ -494,6 +494,7 @@
     else if (data.command === 'release') resumePlayback();
     else if (data.command === 'position') postState();
     else if (data.command === 'pause') pausePlayback();
+    else if (data.command === 'play') resumePlayback();
     else if (data.command === 'seek') seekTo(data.time);
     else if (data.command === 'collect-state') {
       post({ kind: 'collect-state', id: data.id, state: collectState() });

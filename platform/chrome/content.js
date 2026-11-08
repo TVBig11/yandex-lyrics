@@ -393,6 +393,10 @@
     } else if (msg.type === 'audio-decode-test') {
       decodeCurrent().then(sendResponse);
       return true;
+    } else if (msg.type === 'timings-play') {
+      // После расчёта трек играет с начала, как в Firefox
+      postCommand('seek', { time: 0 });
+      postCommand('play');
     }
   });
 })();

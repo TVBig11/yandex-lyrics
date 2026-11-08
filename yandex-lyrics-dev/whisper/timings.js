@@ -295,7 +295,7 @@ async function makeTimings() {
     const { times, ends } = lineTimes(now.lines, done.words, model);
     const timed = times.filter((t) => t !== null).length;
     if (!timed) throw new Error(`Whisper не опознал в треке слов текста (распознано слов: ${done.words.length}, ${languageNote})`);
-    const saved = { texts, times, model, device, precision, language, createdAt: Date.now() };
+    const saved = { texts, times, model, device, precision: settings.whisperPrecision, language, createdAt: Date.now() };
     await browser.storage.local.set({ [timingsKey(track)]: saved });
     if (!alive()) return;
     current.lyrics = applyTimings(now, saved);
@@ -303,7 +303,7 @@ async function makeTimings() {
     const details = {
       model,
       device,
-      precision,
+      precision: settings.whisperPrecision,
       language: language || null,
       lines: now.lines
         .map((line, i) => ({ n: i + 1, start: roundSeconds(times[i]), end: roundSeconds(ends[i]), text: line.text }))
