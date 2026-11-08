@@ -19,7 +19,7 @@
   // Сколько раз просить фон показать вкладку DeepSeek, если ответ готов, а текста в разметке нет
   const MAX_WAKES = 2;
   // Сколько раз спрашивать текст у API сайта, прежде чем показывать вкладку
-  const MAX_API_ATTEMPTS = 2;
+  const MAX_API_ATTEMPTS = 4;
 
   const DEEP_THINK_RE = /Глубокое мышление|DeepThink/i;
   const SEARCH_RE = /Поиск|Search/i;
@@ -210,18 +210,31 @@
       let text = answerElements().length > before ? lastAnswerText() : '';
 
       // Ответ готов, а текста в разметке нет: в скрытой вкладке сайт не монтирует сообщение.
-      // Сначала спрашиваем текст у API сайта (вкладку показывать не нужно), и только если
-      // не вышло — на секунду показываем вкладку.
+      // Спрашиваем текст у API сайта — вкладку показывать не нужно. Если ответ в API уже
+      // дописан (наш запрос всегда ждёт JSON), сразу возвращаем его.
       if (!text && !isGenerating() && document.hidden) {
         if (emptySince === null) emptySince = Date.now();
         if (Date.now() - emptySince >= 1000 && apiAttempts < MAX_API_ATTEMPTS) {
           apiAttempts++;
           sample({ stage: 'ask-api', hidden: 1 });
           const api = await askBridgeForAnswer(8000);
-          text = api.text;
-          sample({ stage: text ? 'api-ok' : 'api-empty', hidden: 1, apiError: api.error });
+          if (api.text) {
+            sample({ stage: 'api-ok', hidden: 1 });
+            if (looksComplete(api.text) || apiAttempts >= MAX_API_ATTEMPTS) {
+              sample.lastText = api.text;
+              sample({ stage: 'done', hidden: 1 });
+              reportDebug({ stage: 'done', answerChars: api.text.length });
+              return { ok: true, text: api.text };
+            }
+            // Ответ в истории ещё не дописан — запомним и спросим ещё раз
+            lastText = api.text;
+            stableSince = Date.now();
+          } else {
+            sample({ stage: 'api-empty', hidden: 1, apiError: api.error });
+          }
         }
-        if (!text && Date.now() - emptySince >= 1500 && wakes < MAX_WAKES) {
+        // Показываем вкладку только если текста нет совсем
+        if (!text && !lastText && Date.now() - emptySince >= 1500 && wakes < MAX_WAKES) {
           wakes++;
           sample({ stage: 'wake', hidden: 1 });
           await browser.runtime.sendMessage({ type: 'deepseek-wake' }).catch(() => {});
