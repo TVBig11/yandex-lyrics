@@ -164,8 +164,70 @@ function setTimingsState(key, status, text, force = true, details = null) {
   publish();
 }
 
+// Uint8Array → base64: Chrome передаёт сообщения через JSON, типизированные массивы так не ходят
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+// Расчёт: расшифровка звука и распознавание слов. В Firefox всё идёт здесь, в фоновом скрипте;
+// в Chrome — в offscreen-документе: в service worker нет WebAudio, и его могут усыпить
+// посреди распознавания.
+async function runWhisper(job, opts) {
+  if (PLATFORM.offscreen) return offscreenWhisper(job, opts);
+  return localWhisper(job, opts);
+}
+
+async function localWhisper(job, opts) {
+  const { step, alive } = opts;
+  step('Расшифровываю звук…');
+  const pcm = await decodeTimingsPcm(opts.bytes);
+  const seconds = pcm.length / WHISPER_SAMPLE_RATE;
+  if (opts.trackSeconds && Math.abs(seconds - opts.trackSeconds) > TIMINGS_DURATION_SLACK_S) {
+    throw new Error(`собранный звук длится ${Math.round(seconds)} с, а трек — ${opts.trackSeconds} с`);
+  }
+  if (!alive()) return null;
+
+  step('Загружаю модель Whisper…');
+  job.worker = new Worker(browser.runtime.getURL('whisper/whisper-worker.js'), { type: 'module' });
+  const files = new Map();
+  await whisperCall(job, {
+    type: 'load',
+    model: WHISPER_MODEL_ID(opts.model),
+    device: opts.device,
+    dtype: opts.precision === 'auto' ? WHISPER_AUTO_DTYPES[opts.device]
+      : { encoder_model: opts.precision, decoder_model_merged: opts.precision },
+    wasmPaths: WHISPER_WASM_PATHS,
+    bufferCache: opts.bufferCache,
+  }, 'loaded', (m) => {
+    const data = m.data;
+    if (m.type !== 'progress' || data.status !== 'progress' || !data.total) return;
+    files.set(data.file, { loaded: data.loaded, total: data.total });
+    let loaded = 0;
+    let total = 0;
+    for (const f of files.values()) {
+      loaded += f.loaded;
+      total += f.total;
+    }
+    step(`Загружаю модель Whisper: ${Math.round(loaded / 1048576)} из ${Math.round(total / 1048576)} МБ`, false);
+  });
+  if (!alive()) return null;
+
+  step(`Распознаю слова (${opts.languageNote}): первое окно (30 с)…`);
+  const done = await whisperCall(job, { type: 'transcribe', pcm, language: opts.language },
+    'done', (m) => {
+      if (m.type === 'window') step(`Распознаю слова (${opts.languageNote}): готово окон ${m.index + 1} из ${m.total}`);
+    }, [pcm.buffer]);
+  return { words: done.words };
+}
+
 // Трек переключили или вкладку закрыли — расчёт больше не нужен
 function cancelTimings() {
+  if (PLATFORM.offscreen) browser.runtime.sendMessage({ type: 'offscreen-cancel' }).catch(() => {});
   if (!timingsJob) return;
   const job = timingsJob;
   timingsJob = null;
@@ -198,52 +260,29 @@ async function makeTimings() {
     if (!collected.ok) throw new Error(collected.error);
     if (!alive()) return;
     let bytes = collected.bytes;
+    let bytesBase64 = collected.bytesBase64;
     if (collected.mode === 'direct') bytes = await directTrackBytes(collected.src, step);
-    if (!alive()) return;
-
-    step('Расшифровываю звук…');
-    const pcm = await decodeTimingsPcm(bytes);
-    bytes = null;
-    const seconds = pcm.length / WHISPER_SAMPLE_RATE;
-    if (track.duration && Math.abs(seconds - track.duration) > TIMINGS_DURATION_SLACK_S) {
-      throw new Error(`собранный звук длится ${Math.round(seconds)} с, а трек — ${track.duration} с`);
-    }
-    if (!alive()) return;
-
-    step('Загружаю модель Whisper…');
-    job.worker = new Worker(browser.runtime.getURL('whisper/whisper-worker.js'), { type: 'module' });
-    const files = new Map();
-    const precision = settings.whisperPrecision;
-    await whisperCall(job, {
-      type: 'load',
-      model: WHISPER_MODEL_ID(model),
-      device,
-      dtype: precision === 'auto' ? WHISPER_AUTO_DTYPES[device]
-        : { encoder_model: precision, decoder_model_merged: precision },
-      wasmPaths: WHISPER_WASM_PATHS,
-      bufferCache: settings.whisperBufferCache,
-    }, 'loaded', (m) => {
-      const data = m.data;
-      if (m.type !== 'progress' || data.status !== 'progress' || !data.total) return;
-      files.set(data.file, { loaded: data.loaded, total: data.total });
-      let loaded = 0;
-      let total = 0;
-      for (const f of files.values()) {
-        loaded += f.loaded;
-        total += f.total;
-      }
-      step(`Загружаю модель Whisper: ${Math.round(loaded / 1048576)} из ${Math.round(total / 1048576)} МБ`, false);
-    });
+    // Chrome передаёт сообщения через JSON, поэтому в offscreen-документ байты идут строкой
+    if (PLATFORM.offscreen && bytes && !bytesBase64) bytesBase64 = bytesToBase64(bytes);
     if (!alive()) return;
 
     const language = timingsLanguage(lyrics, current.translation);
     const languageNote = `язык: ${language || 'определял Whisper'}`;
-    step(`Распознаю слова (${languageNote}): первое окно (30 с)…`);
-    const done = await whisperCall(job, { type: 'transcribe', pcm, language },
-      'done', (m) => {
-        if (m.type === 'window') step(`Распознаю слова (${languageNote}): готово окон ${m.index + 1} из ${m.total}`);
-      }, [pcm.buffer]);
-    if (!alive()) return;
+    const done = await runWhisper(job, {
+      bytes,
+      bytesBase64,
+      model,
+      device,
+      precision: settings.whisperPrecision,
+      bufferCache: settings.whisperBufferCache,
+      language,
+      languageNote,
+      step,
+      alive,
+      trackSeconds: track.duration,
+    });
+    bytes = null;
+    if (!done || !alive()) return;
 
     // Пока шло распознавание, текст мог смениться (например, пришёл текст Яндекса)
     const now = current.lyrics;

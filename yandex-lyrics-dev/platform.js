@@ -22,7 +22,8 @@ const PLATFORM = {
   chrome: IS_CHROME,
   yandexLyrics: true,       // перехват LRC-файлов плеера: Firefox — webRequest, Chrome — хук fetch
   albumYear: true,          // год альбома: Firefox — webRequest, Chrome — хук fetch
-  timings: !IS_CHROME,      // сбор звука и Whisper — пока только в Firefox (этап 3)
+  timings: true,            // сбор звука и Whisper
+  offscreen: IS_CHROME,     // в Chrome расчёт Whisper идёт в offscreen-документе
 };
 
 // Кнопка на панели инструментов: в Firefox переключает боковую панель,

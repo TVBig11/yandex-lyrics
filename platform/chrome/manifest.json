@@ -10,10 +10,16 @@
   },
   "permissions": [
     "storage",
-    "sidePanel"
+    "sidePanel",
+    "offscreen"
   ],
   "host_permissions": [
     "https://lrclib.net/*",
+    "https://huggingface.co/*",
+    "https://*.huggingface.co/*",
+    "https://*.hf.co/*",
+    "*://*.strm.yandex.net/*",
+    "*://*.mds.yandex.net/*",
     "https://api.music.yandex.ru/*",
     "https://api.music.yandex.com/*",
     "https://api.music.yandex.by/*",

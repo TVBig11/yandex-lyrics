@@ -185,7 +185,7 @@
   }
 
   // Собираем трек, перематывая его на паузе: плеер подкачивает сегменты, их и считаем
-  async function runSeekCollect() {
+  async function collectTrack() {
     const started = performance.now();
     const firstReply = await askPage('collect-state');
     const first = firstReply && firstReply.state;
@@ -247,15 +247,61 @@
       buffersUsed: first.buffers,
       stopReason,
     };
-    if (!bytes || !bytes.length) {
-      return { ...result, ok: false, error: 'не удалось собрать звук' };
-    }
-    result.input = (bytes.length / 1048576).toFixed(2) + ' МБ';
+    if (!bytes || !bytes.length) return { ...result, ok: false, error: 'не удалось собрать звук' };
+    return { ...result, ok: true, bytes };
+  }
+
+  // Разведка из панели: собрать и сразу расшифровать, без сохранения
+  async function runSeekCollect() {
+    const collected = await collectTrack();
+    if (!collected.ok) return collected;
+    const { bytes, ...meta } = collected;
+    meta.input = (bytes.length / 1048576).toFixed(2) + ' МБ';
     try {
-      return { ...result, ok: true, ...(await decodeAudio(bytes)) };
+      return { ...meta, ok: true, ...(await decodeAudio(bytes)) };
     } catch (e) {
-      return { ...result, ok: false, error: String((e && e.name ? e.name + ': ' : '') + ((e && e.message) || e)) };
+      return { ...meta, ok: false, error: String((e && e.name ? e.name + ': ' : '') + ((e && e.message) || e)) };
     }
+  }
+
+  // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
+  async function collectForTimings() {
+    const reply = await askPage('collect-state');
+    const state = reply && reply.state;
+    if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
+    postCommand('pause');
+    postCommand('seek', { time: 0 });
+    await sleep(500);
+    postCommand('pause');
+    if (state.mode !== 'MediaSource') {
+      // Прямой файл: фон скачает его сам по адресу аудиоэлемента
+      return { ok: true, mode: 'direct', src: state.src || '' };
+    }
+    const collected = await collectTrack();
+    if (!collected.ok) return { ok: false, error: 'не удалось собрать трек: ' + collected.error };
+    if (collected.collectedUntil < collected.trackSeconds - COLLECT_END_SLACK_S) {
+      return {
+        ok: false,
+        error: `трек собран не целиком: до ${collected.collectedUntil} с из ${collected.trackSeconds} с`,
+      };
+    }
+    // Chrome передаёт сообщения через JSON — байты отправляем строкой base64
+    return {
+      ok: true,
+      mode: 'MediaSource',
+      bytesBase64: bytesToBase64(collected.bytes),
+      bytesLength: collected.bytes.length,
+    };
+  }
+
+  // Uint8Array → base64, кусками: apply с огромным массивом падает по размеру стека
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
   }
 
   // Разведка: расшифровать то, что плеер уже передал
@@ -340,6 +386,9 @@
     // Сбор звука и расшифровка — для таймингов
     else if (msg.type === 'seek-collect') {
       runSeekCollect().then(sendResponse);
+      return true;
+    } else if (msg.type === 'timings-collect') {
+      collectForTimings().then(sendResponse);
       return true;
     } else if (msg.type === 'audio-decode-test') {
       decodeCurrent().then(sendResponse);

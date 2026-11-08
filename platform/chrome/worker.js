@@ -7,6 +7,8 @@ importScripts(
   'lrclib.js',
   'deepseek.js',
   'album-year.js',
+  'whisper/align.js',
+  'whisper/timings.js',
   'stubs.js',
   'background.js',
   'glue.js',

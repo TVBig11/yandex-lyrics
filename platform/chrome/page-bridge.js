@@ -253,6 +253,7 @@
         : coverage && coverage.total ? Number(coverage.total.toFixed(1)) : null,
       position: media && Number.isFinite(media.currentTime) ? Number(media.currentTime.toFixed(1)) : null,
       paused: media ? media.paused : true,
+      src: media ? String(media.currentSrc || media.src || '') : null,
       buffers: mseRecords.length,
       appends: mseRecords.reduce((sum, r) => sum + r.appends, 0),
       bytes: mseRecords.reduce((sum, r) => sum + r.bytes, 0),

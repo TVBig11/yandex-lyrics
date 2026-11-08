@@ -29,3 +29,54 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     rememberTrackYears(msg.tracks);
   }
 });
+
+// --- Whisper в offscreen-документе ---
+// Service worker нельзя использовать для долгого расчёта: Chrome его усыпит. Поэтому
+// расшифровка и распознавание идут в отдельной невидимой странице (offscreen).
+
+let offscreenJobKey = null;
+
+async function ensureOffscreen() {
+  try {
+    if (chrome.offscreen.hasDocument && await chrome.offscreen.hasDocument()) return;
+    await chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['WORKERS'],
+      justification: 'Расшифровка звука и распознавание Whisper для таймингов',
+    });
+  } catch (e) {
+    // Документ уже создан (гонка двух запросов) — это не ошибка
+    if (!/single offscreen|already/i.test(String((e && e.message) || e))) throw e;
+  }
+}
+
+async function offscreenWhisper(job, opts) {
+  await ensureOffscreen();
+  offscreenJobKey = job.key;
+  try {
+    const response = await browser.runtime.sendMessage({
+      type: 'offscreen-transcribe',
+      bytesBase64: opts.bytesBase64,
+      model: opts.model,
+      device: opts.device,
+      precision: opts.precision,
+      bufferCache: opts.bufferCache,
+      language: opts.language,
+      languageNote: opts.languageNote,
+      trackSeconds: opts.trackSeconds,
+    });
+    if (!response) throw new Error('offscreen-документ не ответил');
+    if (!response.ok) throw new Error(response.error || 'распознавание не удалось');
+    return { words: response.words };
+  } finally {
+    offscreenJobKey = null;
+  }
+}
+
+// Ход расчёта из offscreen — в панель, как в Firefox
+browser.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === 'offscreen-progress' && offscreenJobKey
+    && typeof timingsJob !== 'undefined' && timingsJob && timingsJob.key === offscreenJobKey) {
+    setTimingsState(offscreenJobKey, 'running', msg.text, false);
+  }
+});

@@ -26,6 +26,14 @@ for (const item of fs.readdirSync(CHROME)) {
   fs.cpSync(path.join(CHROME, item), path.join(OUT, item), { recursive: true });
 }
 
+// Whisper: воркер, привязка строк к словам и расчёт
+fs.mkdirSync(path.join(OUT, 'whisper'), { recursive: true });
+for (const file of ['align.js', 'timings.js', 'whisper-worker.js']) {
+  fs.copyFileSync(path.join(DEV, 'whisper', file), path.join(OUT, 'whisper', file));
+}
+// ONNX Runtime и transformers.js — их грузит воркер распознавания
+fs.cpSync(path.join(DEV, 'lib'), path.join(OUT, 'lib'), { recursive: true });
+
 // Версия — из манифеста отладочной сборки, чтобы Chrome-версия не отставала
 const dev = JSON.parse(fs.readFileSync(path.join(DEV, 'manifest.json'), 'utf8'));
 const manifestPath = path.join(OUT, 'manifest.json');
