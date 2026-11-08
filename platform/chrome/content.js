@@ -313,13 +313,21 @@
           info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ`,
         };
       }
-      // Пришёл шифр: пробуем перевести плеер в MediaSource — там расшифровка внутри плеера
-      postCommand('seek', { time: 0 });
-      postCommand('play');
-      await sleep(2500);
-      postCommand('pause');
-      const again = await askPage('collect-state');
-      if (again && again.state && again.state.mode === 'MediaSource') {
+      // Пришёл шифр: пробуем перевести плеер в MediaSource — там расшифровка внутри плеера.
+      // Плеер меняет режим при воспроизведении и перемотке, поэтому пробуем дважды.
+      let switched = null;
+      for (const target of [0, Math.round((state.duration || 0) / 2)]) {
+        postCommand('seek', { time: target });
+        postCommand('play');
+        await sleep(2500);
+        postCommand('pause');
+        const again = await askPage('collect-state');
+        if (again && again.state && again.state.mode === 'MediaSource') {
+          switched = again.state;
+          break;
+        }
+      }
+      if (switched) {
         postCommand('pause');
         await sleep(300);
         const collected = await collectTrack();
