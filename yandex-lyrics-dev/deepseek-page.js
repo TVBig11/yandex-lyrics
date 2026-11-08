@@ -14,8 +14,10 @@
   const STOP_ICON_MARKER = 'M2 4.88';
   const ANSWER_TIMEOUT_MS = 180000;
   // Ответ считается законченным, если его текст столько времени не менялся
-  const STABLE_MS = 3000;
+  const STABLE_MS = 5000;
   const MAX_CONTINUE_CLICKS = 2;
+  // Сколько раз просить фон показать вкладку DeepSeek, если ответ готов, а текста в разметке нет
+  const MAX_WAKES = 2;
 
   const DEEP_THINK_RE = /Глубокое мышление|DeepThink/i;
   const SEARCH_RE = /Поиск|Search/i;
@@ -70,6 +72,10 @@
     const el = all[all.length - 1];
     return el ? (el.innerText || el.textContent || '').trim() : '';
   }
+
+  // Ответ DeepSeek по нашему запросу — JSON-объект, поэтому закрывающая скобка в конце
+  // текста означает, что он дописан
+  const looksComplete = (text) => /\}\s*(```)?\s*$/.test(text);
 
   function continueButton() {
     return Array.from(document.querySelectorAll('.ds-button, button, [role="button"]'))
@@ -158,6 +164,8 @@
     let lastText = '';
     let stableSince = Date.now();
     let continueClicks = 0;
+    let emptySince = null;
+    let wakes = 0;
     while (Date.now() < deadline) {
       await sleep(1000);
 
@@ -171,11 +179,30 @@
         continue;
       }
 
-      const text = answerElements().length > before ? lastAnswerText() : '';
+      let text = answerElements().length > before ? lastAnswerText() : '';
+
+      // Ответ готов, а текста в разметке нет: в скрытой вкладке сайт не монтирует сообщение.
+      // Просим фон на пару секунд показать вкладку DeepSeek — этого хватает, чтобы оно появилось.
+      if (!text && !isGenerating() && document.hidden && wakes < MAX_WAKES) {
+        if (emptySince === null) emptySince = Date.now();
+        if (Date.now() - emptySince >= 2000) {
+          wakes++;
+          sample({ stage: 'wake', hidden: 1 });
+          await browser.runtime.sendMessage({ type: 'deepseek-wake' }).catch(() => {});
+          await sleep(2000);
+          text = answerElements().length > before ? lastAnswerText() : '';
+          emptySince = null;
+        }
+      } else if (text) {
+        emptySince = null;
+      }
+
       if (text !== lastText) {
         lastText = text;
         stableSince = Date.now();
-      } else if (text && !isGenerating() && Date.now() - stableSince >= STABLE_MS) {
+      } else if (text && Date.now() - stableSince >= STABLE_MS && (looksComplete(text) || !isGenerating())) {
+        // Ждём и неподвижности текста, и признака конца: кнопка «стоп» может исчезнуть раньше,
+        // а JSON-ответ должен дойти до закрывающей скобки
         sample.lastText = lastText;
         sample({ stage: 'done', hidden: document.hidden ? 1 : 0 });
         reportDebug({ stage: 'done', answerChars: text.length });

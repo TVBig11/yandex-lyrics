@@ -33,6 +33,30 @@ async function pingDeepSeekTab(tabId) {
   }
 }
 
+// Ответ пришёл, но вкладка DeepSeek была в фоне — сайт не монтирует сообщение, пока страница
+// не покажется. На пару секунд выводим её на экран и возвращаем прежнюю вкладку.
+let waking = false;
+
+async function wakeDeepSeekTab() {
+  if (waking || deepseekTabId === null) return;
+  waking = true;
+  try {
+    const [active] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!active || active.id === deepseekTabId) return;
+    await browser.tabs.update(deepseekTabId, { active: true });
+    await sleep(2500);
+    await browser.tabs.update(active.id, { active: true }).catch(() => {});
+  } catch {
+    // не вышло переключить — попробуем в следующий раз
+  } finally {
+    waking = false;
+  }
+}
+
+browser.runtime.onMessage.addListener((msg) => {
+  if (msg.type === 'deepseek-wake') wakeDeepSeekTab();
+});
+
 // Открывает новый чат во вкладке расширения (создаёт её при первом запросе)
 async function openFreshChat() {
   let tabId = null;
