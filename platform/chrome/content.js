@@ -132,6 +132,145 @@
     if (lyricsOp === op) lyricsOp = null;
   }
 
+  // --- Сбор звука и расшифровка (для будущих таймингов) ---
+  // Данные берутся из MediaSource в мире страницы (page-bridge.js), здесь только управление
+  // перемоткой и расшифровка скопированного fMP4 в PCM.
+
+  const COLLECT_END_SLACK_S = 1;
+  const COLLECT_STEP_TIMEOUT_MS = 8000;
+  const COLLECT_SETTLE_MS = 1200;
+  const COLLECT_MAX_STEPS = 200;
+  const COLLECT_MAX_MS = 6 * 60 * 1000;
+
+  let pageCounter = 0;
+  const pageWaiters = new Map();
+
+  const postCommand = (command, params = {}) => window.postMessage({
+    source: EXT, kind: 'command', command, ...params,
+  }, '*');
+
+  // Вопрос миру страницы с ответом по id (collect-state, collect-bytes)
+  function askPage(command, params = {}, timeoutMs = 8000) {
+    return new Promise((resolve) => {
+      const id = 'q' + (++pageCounter);
+      const timer = setTimeout(() => {
+        pageWaiters.delete(id);
+        resolve(null);
+      }, timeoutMs);
+      pageWaiters.set(id, (data) => {
+        clearTimeout(timer);
+        resolve(data);
+      });
+      window.postMessage({ source: EXT, kind: 'command', command, id, ...params }, '*');
+    });
+  }
+
+  async function decodeAudio(bytes) {
+    const started = performance.now();
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    const audio = await ctx.decodeAudioData(buffer);
+    const data = audio.getChannelData(0);
+    const step = Math.max(1, Math.floor(data.length / 20000));
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += step, n++) sum += data[i] * data[i];
+    return {
+      decodedSeconds: Number(audio.duration.toFixed(1)),
+      sampleRate: audio.sampleRate,
+      channels: audio.numberOfChannels,
+      rms: Number(Math.sqrt(sum / Math.max(1, n)).toFixed(4)),
+      decodeMs: Math.round(performance.now() - started),
+    };
+  }
+
+  // Собираем трек, перематывая его на паузе: плеер подкачивает сегменты, их и считаем
+  async function runSeekCollect() {
+    const started = performance.now();
+    const firstReply = await askPage('collect-state');
+    const first = firstReply && firstReply.state;
+    if (!first) return { ok: false, error: 'страница не ответила' };
+    if (first.mode !== 'MediaSource') return { ok: false, error: 'трек играет не через MediaSource' };
+    if (!first.paused) return { ok: false, error: 'сначала поставьте трек на паузу' };
+    if (!first.duration) return { ok: false, error: 'неизвестна длительность трека' };
+
+    const duration = first.duration;
+    let cov = first.coverage || { until: 0, total: 0, gaps: 0, count: 0 };
+    let steps = 0;
+    let stuck = 0;
+    let stopReason = 'собран до конца';
+
+    while (cov.until < duration - COLLECT_END_SLACK_S) {
+      if (steps >= COLLECT_MAX_STEPS || performance.now() - started > COLLECT_MAX_MS) {
+        stopReason = 'превышен лимит шагов или времени';
+        break;
+      }
+      steps++;
+      const target = Math.min(cov.until + 0.5, duration - COLLECT_END_SLACK_S);
+      postCommand('seek', { time: target });
+      const fromUntil = cov.until;
+      const stepStarted = performance.now();
+      let grown = false;
+      let lastGrowth = 0;
+      while (performance.now() - stepStarted < COLLECT_STEP_TIMEOUT_MS) {
+        await sleep(100);
+        const reply = await askPage('collect-state', {}, 3000);
+        const state = reply && reply.state;
+        if (!state) break;
+        // Плеер после перемотки может сам включить звук — снова ставим паузу
+        if (!state.paused) postCommand('pause');
+        if (state.coverage && state.coverage.until > cov.until + 0.01) {
+          cov = state.coverage;
+          lastGrowth = performance.now();
+          if (cov.until > fromUntil + 1) grown = true;
+        }
+        if (grown && performance.now() - lastGrowth >= COLLECT_SETTLE_MS) break;
+      }
+      if (grown) stuck = 0;
+      else if (++stuck >= 2) {
+        stopReason = 'плеер перестал подкачивать';
+        break;
+      }
+    }
+
+    postCommand('pause');
+    const bytesReply = await askPage('collect-bytes', {}, 30000);
+    const bytes = bytesReply && bytesReply.bytes;
+    const result = {
+      steps,
+      tookMs: Math.round(performance.now() - started),
+      trackSeconds: duration,
+      collectedUntil: cov.until,
+      collectedSeconds: cov.total,
+      gaps: cov.gaps,
+      segments: cov.count,
+      buffersUsed: first.buffers,
+      stopReason,
+    };
+    if (!bytes || !bytes.length) {
+      return { ...result, ok: false, error: 'не удалось собрать звук' };
+    }
+    result.input = (bytes.length / 1048576).toFixed(2) + ' МБ';
+    try {
+      return { ...result, ok: true, ...(await decodeAudio(bytes)) };
+    } catch (e) {
+      return { ...result, ok: false, error: String((e && e.name ? e.name + ': ' : '') + ((e && e.message) || e)) };
+    }
+  }
+
+  // Разведка: расшифровать то, что плеер уже передал
+  async function decodeCurrent() {
+    const reply = await askPage('collect-bytes', {}, 30000);
+    if (!reply || !reply.bytes || !reply.bytes.length) {
+      return { ok: false, error: 'плеер ещё не передал звук' };
+    }
+    try {
+      return { ok: true, ...(await decodeAudio(reply.bytes)) };
+    } catch (e) {
+      return { ok: false, error: String((e && e.name ? e.name + ': ' : '') + ((e && e.message) || e)) };
+    }
+  }
+
   // --- Обмен с фоном ---
 
   let lastTrack = '';
@@ -143,6 +282,14 @@
     if (event.source !== window) return;
     const data = event.data;
     if (!data || data.source !== PAGE) return;
+
+    // Ответ мира страницы на наш вопрос (collect-state, collect-bytes)
+    if (data.id && pageWaiters.has(data.id)) {
+      const resolve = pageWaiters.get(data.id);
+      pageWaiters.delete(data.id);
+      resolve(data);
+      return;
+    }
 
     if (data.kind === 'state') {
       // Позиция — панели, для подсветки строк (на паузе повторно не шлём)
@@ -189,6 +336,14 @@
       return false;
     } else if (msg.type === 'ym-close') {
       closeLyrics();
+    }
+    // Сбор звука и расшифровка — для таймингов
+    else if (msg.type === 'seek-collect') {
+      runSeekCollect().then(sendResponse);
+      return true;
+    } else if (msg.type === 'audio-decode-test') {
+      decodeCurrent().then(sendResponse);
+      return true;
     }
   });
 })();

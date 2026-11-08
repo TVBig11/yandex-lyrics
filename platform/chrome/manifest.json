@@ -51,6 +51,7 @@
         "*://*.music.yandex.uz/*"
       ],
       "js": [
+        "mp4.js",
         "page-bridge.js"
       ],
       "run_at": "document_start",

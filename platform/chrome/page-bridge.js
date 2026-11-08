@@ -177,6 +177,118 @@
     });
   }
 
+  // --- Сбор звука: те же данные, что плеер отдаёт в MediaSource ---
+  // В Firefox это делается хуками через wrappedJSObject, здесь — обычным переопределением
+  // прототипов в мире страницы. Сегменты разбирает mp4.js (загружается перед этим скриптом).
+
+  const mseRecords = [];
+  const mseRecordOf = new WeakMap();
+  let mseCounter = 0;
+  const MSE_RECORDS_LIMIT = 20;
+
+  function copyBytes(data) {
+    if (!data) return new Uint8Array(0);
+    if (data instanceof ArrayBuffer) return new Uint8Array(data.slice(0));
+    if (ArrayBuffer.isView(data)) {
+      return new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+    }
+    return new Uint8Array(0);
+  }
+
+  try {
+    const originalAddSourceBuffer = MediaSource.prototype.addSourceBuffer;
+    MediaSource.prototype.addSourceBuffer = function (mime) {
+      const buffer = originalAddSourceBuffer.apply(this, arguments);
+      const record = {
+        id: ++mseCounter,
+        mime: String(mime),
+        appends: 0,
+        bytes: 0,
+        collector: typeof Mp4Collector === 'function' ? new Mp4Collector() : null,
+        collectError: null,
+      };
+      mseRecordOf.set(buffer, record);
+      mseRecords.push(record);
+      // При перемотке плеер может создавать новый буфер на каждый шаг
+      if (mseRecords.length > MSE_RECORDS_LIMIT) mseRecords.shift();
+      return buffer;
+    };
+
+    const originalAppendBuffer = SourceBuffer.prototype.appendBuffer;
+    SourceBuffer.prototype.appendBuffer = function (data) {
+      const record = mseRecordOf.get(this);
+      if (record) {
+        try {
+          const chunk = copyBytes(data);
+          record.appends++;
+          record.bytes += chunk.length;
+          if (record.collector) record.collector.feed(chunk);
+        } catch (e) {
+          record.collectError = String((e && e.message) || e);
+        }
+      }
+      return originalAppendBuffer.apply(this, arguments);
+    };
+  } catch {
+    // страница может не дать переопределить — тогда сбор звука недоступен
+  }
+
+  // Собранные сегменты всех буферов: до какой секунды без пропусков, сколько всего
+  function collectCoverage() {
+    if (typeof mp4MergeSegments !== 'function') return null;
+    const collectors = mseRecords.map((r) => r.collector).filter(Boolean);
+    const segments = mp4MergeSegments(collectors);
+    return mp4Coverage(segments);
+  }
+
+  function collectState() {
+    const media = currentMedia();
+    const coverage = collectCoverage();
+    // Длительность берём у элемента; если плеер её ещё не сообщил — по собранным сегментам
+    const mediaDuration = media && Number.isFinite(media.duration) && media.duration > 0 ? media.duration : null;
+    return {
+      mode: readMode(),
+      duration: mediaDuration
+        ? Number(mediaDuration.toFixed(1))
+        : coverage && coverage.total ? Number(coverage.total.toFixed(1)) : null,
+      position: media && Number.isFinite(media.currentTime) ? Number(media.currentTime.toFixed(1)) : null,
+      paused: media ? media.paused : true,
+      buffers: mseRecords.length,
+      appends: mseRecords.reduce((sum, r) => sum + r.appends, 0),
+      bytes: mseRecords.reduce((sum, r) => sum + r.bytes, 0),
+      coverage: coverage
+        ? {
+          until: Number(coverage.until.toFixed(2)),
+          total: Number(coverage.total.toFixed(2)),
+          gaps: coverage.gaps,
+          count: coverage.count,
+        }
+        : null,
+      errors: mseRecords.map((r) => r.collectError).filter(Boolean).slice(0, 3),
+    };
+  }
+
+  // Инициализирующий сегмент + все медиасегменты по порядку — готовый fMP4 для расшифровки
+  function collectBytes() {
+    if (typeof mp4MergeSegments !== 'function') return null;
+    const collectors = mseRecords.map((r) => r.collector).filter(Boolean);
+    const segments = mp4MergeSegments(collectors);
+    const withInit = collectors.find((c) => c.init);
+    if (!withInit || !segments.length) return null;
+    return concatBytes([withInit.init, ...segments.map((s) => s.bytes)]);
+  }
+
+  function seekTo(time) {
+    const media = currentMedia();
+    if (!media) return false;
+    try {
+      media.currentTime = time;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   // --- Управление воспроизведением ---
 
   function callHandler(action, details) {
@@ -380,6 +492,14 @@
     if (data.command === 'hold') startHold();
     else if (data.command === 'release') resumePlayback();
     else if (data.command === 'position') postState();
+    else if (data.command === 'pause') pausePlayback();
+    else if (data.command === 'seek') seekTo(data.time);
+    else if (data.command === 'collect-state') {
+      post({ kind: 'collect-state', id: data.id, state: collectState() });
+    } else if (data.command === 'collect-bytes') {
+      // Байты передаём как есть: postMessage копирует типизированный массив
+      post({ kind: 'collect-bytes', id: data.id, bytes: collectBytes() });
+    }
   });
 
   setInterval(postState, POLL_MS);
