@@ -75,6 +75,16 @@
         "https://chat.deepseek.com/*"
       ],
       "js": [
+        "deepseek-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
         "platform.js",
         "deepseek-page.js"
       ],
