@@ -108,20 +108,20 @@
     return new Promise((resolve) => {
       const id = Math.random().toString(36).slice(2);
       let finished = false;
-      const finish = (text) => {
+      const finish = (result) => {
         if (finished) return;
         finished = true;
         window.removeEventListener('message', onMessage);
         clearTimeout(timer);
-        resolve(text);
+        resolve(result);
       };
       const onMessage = (event) => {
         if (event.source !== window) return;
         const data = event.data;
         if (!data || data.source !== 'yandex-lyrics-deepseek-page' || data.kind !== 'answer' || data.id !== id) return;
-        finish(typeof data.text === 'string' ? data.text : '');
+        finish({ text: typeof data.text === 'string' ? data.text : '', error: data.error || '' });
       };
-      const timer = setTimeout(() => finish(''), timeoutMs);
+      const timer = setTimeout(() => finish({ text: '', error: 'страница не ответила' }), timeoutMs);
       window.addEventListener('message', onMessage);
       window.postMessage({ source: 'yandex-lyrics-deepseek', kind: 'answer-request', id }, '*');
     });
@@ -217,8 +217,9 @@
         if (Date.now() - emptySince >= 1000 && apiAttempts < MAX_API_ATTEMPTS) {
           apiAttempts++;
           sample({ stage: 'ask-api', hidden: 1 });
-          text = await askBridgeForAnswer(8000);
-          sample({ stage: text ? 'api-ok' : 'api-empty', hidden: 1 });
+          const api = await askBridgeForAnswer(8000);
+          text = api.text;
+          sample({ stage: text ? 'api-ok' : 'api-empty', hidden: 1, apiError: api.error });
         }
         if (!text && Date.now() - emptySince >= 1500 && wakes < MAX_WAKES) {
           wakes++;
