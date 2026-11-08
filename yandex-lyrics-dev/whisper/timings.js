@@ -251,7 +251,13 @@ async function makeTimings() {
   const job = { key, worker: null, reject: null, lastPublish: 0 };
   timingsJob = job;
   const alive = () => timingsJob === job && current && trackKey(current.track) === key;
-  const step = (text, force = true) => setTimingsState(key, 'running', text, force);
+  // Последние шаги держим в памяти: если расчёт сорвётся, по ним видно, на чём именно
+  const steps = [];
+  const step = (text, force = true) => {
+    steps.push(text);
+    if (steps.length > 4) steps.shift();
+    setTimingsState(key, 'running', text, force);
+  };
   const model = settings.whisperModel;
   const device = settings.whisperDevice;
   try {
@@ -319,7 +325,11 @@ async function makeTimings() {
       `Тайминги рассчитаны: строк ${timed} из ${texts.filter(Boolean).length} (${languageNote})`, true, details);
     browser.tabs.sendMessage(tabId, { type: 'timings-play' }).catch(() => {});
   } catch (e) {
-    if (timingsJob === job) setTimingsState(key, 'error', 'Тайминги не рассчитаны: ' + String(e && e.message || e));
+    if (timingsJob === job) {
+      const trace = steps.slice(-3).join(' → ');
+      setTimingsState(key, 'error', 'Тайминги не рассчитаны: ' + String((e && e.message) || e)
+        + (trace ? ` [${trace}]` : ''));
+    }
     console.error(e);
   } finally {
     // Модель и её память видеокарты отпускаем: в следующий раз она загрузится из кеша браузера
