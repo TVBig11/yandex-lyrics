@@ -18,6 +18,8 @@
   const MAX_CONTINUE_CLICKS = 2;
   // Сколько раз просить фон показать вкладку DeepSeek, если ответ готов, а текста в разметке нет
   const MAX_WAKES = 2;
+  // Сколько раз спрашивать текст у API сайта, прежде чем показывать вкладку
+  const MAX_API_ATTEMPTS = 2;
 
   const DEEP_THINK_RE = /Глубокое мышление|DeepThink/i;
   const SEARCH_RE = /Поиск|Search/i;
@@ -100,6 +102,31 @@
     }
   }
 
+  // Текст готового ответа через API сайта: работает, даже если сообщение не отрисовано.
+  // Мост в мире страницы (deepseek-bridge.js) делает запрос со своими куками и отвечает сюда.
+  function askBridgeForAnswer(timeoutMs) {
+    return new Promise((resolve) => {
+      const id = Math.random().toString(36).slice(2);
+      let finished = false;
+      const finish = (text) => {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('message', onMessage);
+        clearTimeout(timer);
+        resolve(text);
+      };
+      const onMessage = (event) => {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (!data || data.source !== 'yandex-lyrics-deepseek-page' || data.kind !== 'answer' || data.id !== id) return;
+        finish(typeof data.text === 'string' ? data.text : '');
+      };
+      const timer = setTimeout(() => finish(''), timeoutMs);
+      window.addEventListener('message', onMessage);
+      window.postMessage({ source: 'yandex-lyrics-deepseek', kind: 'answer-request', id }, '*');
+    });
+  }
+
   function fail(code, error) {
     return { ok: false, code, error };
   }
@@ -166,6 +193,7 @@
     let continueClicks = 0;
     let emptySince = null;
     let wakes = 0;
+    let apiAttempts = 0;
     while (Date.now() < deadline) {
       await sleep(1000);
 
@@ -182,14 +210,21 @@
       let text = answerElements().length > before ? lastAnswerText() : '';
 
       // Ответ готов, а текста в разметке нет: в скрытой вкладке сайт не монтирует сообщение.
-      // Просим фон на пару секунд показать вкладку DeepSeek — этого хватает, чтобы оно появилось.
-      if (!text && !isGenerating() && document.hidden && wakes < MAX_WAKES) {
+      // Сначала спрашиваем текст у API сайта (вкладку показывать не нужно), и только если
+      // не вышло — на секунду показываем вкладку.
+      if (!text && !isGenerating() && document.hidden) {
         if (emptySince === null) emptySince = Date.now();
-        if (Date.now() - emptySince >= 2000) {
+        if (Date.now() - emptySince >= 1000 && apiAttempts < MAX_API_ATTEMPTS) {
+          apiAttempts++;
+          sample({ stage: 'ask-api', hidden: 1 });
+          text = await askBridgeForAnswer(8000);
+          sample({ stage: text ? 'api-ok' : 'api-empty', hidden: 1 });
+        }
+        if (!text && Date.now() - emptySince >= 1500 && wakes < MAX_WAKES) {
           wakes++;
           sample({ stage: 'wake', hidden: 1 });
           await browser.runtime.sendMessage({ type: 'deepseek-wake' }).catch(() => {});
-          await sleep(2000);
+          await sleep(1200);
           text = answerElements().length > before ? lastAnswerText() : '';
           emptySince = null;
         }

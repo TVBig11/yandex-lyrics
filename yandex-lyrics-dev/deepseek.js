@@ -44,7 +44,7 @@ async function wakeDeepSeekTab() {
     const [active] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
     if (!active || active.id === deepseekTabId) return;
     await browser.tabs.update(deepseekTabId, { active: true });
-    await sleep(2500);
+    await sleep(1200);
     await browser.tabs.update(active.id, { active: true }).catch(() => {});
   } catch {
     // не вышло переключить — попробуем в следующий раз
