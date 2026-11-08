@@ -111,7 +111,12 @@ async function directTrackBytes(src, step) {
     throw new Error('не удалось скачать файл трека: ' + e.message);
   }
   if (!response.ok) throw new Error(`не удалось скачать файл трека: сервер ответил ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // Для «Диагностики»: что именно скачалось — размер, тип, диапазон и первые байты
+  const head = Array.from(bytes.slice(0, 8)).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+  step(`Скачано ${(bytes.length / 1048576).toFixed(2)} МБ, тип ${response.headers.get('content-type') || '—'}`
+    + `, диапазон ${response.headers.get('content-range') || 'нет'}, начало ${head || '—'}`);
+  return bytes;
 }
 
 // Язык песни для Whisper. Если в настройках «определить», берём его из текста: сам Whisper

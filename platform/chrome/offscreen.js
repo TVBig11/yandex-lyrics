@@ -58,7 +58,14 @@ async function decodePcm(bytes) {
 async function transcribe(msg) {
   progress('Расшифровываю звук…');
   const bytes = base64ToBytes(msg.bytesBase64);
-  const pcm = await decodePcm(bytes);
+  let pcm;
+  try {
+    pcm = await decodePcm(bytes);
+  } catch (e) {
+    const head = Array.from(bytes.slice(0, 8)).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+    throw new Error(`не удалось расшифровать звук (${(bytes.length / 1048576).toFixed(2)} МБ, начало ${head || '—'}): `
+      + ((e && e.message) || e));
+  }
   const seconds = pcm.length / SAMPLE_RATE;
   if (msg.trackSeconds && Math.abs(seconds - msg.trackSeconds) > 3) {
     throw new Error(`собранный звук длится ${Math.round(seconds)} с, а трек — ${msg.trackSeconds} с`);
