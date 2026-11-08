@@ -48,7 +48,7 @@ function sourceLabel(lyrics) {
 function renderTimings(nowPlaying) {
   const timings = nowPlaying && nowPlaying.timings;
   const running = Boolean(timings && timings.status === 'running');
-  $('timings').hidden = !sidebarSettings.whisperTimings || !nowPlaying || !nowPlaying.track;
+  $('timings').hidden = !PLATFORM.timings || !sidebarSettings.whisperTimings || !nowPlaying || !nowPlaying.track;
   $('timings').disabled = running;
   const status = $('timings-status');
   status.textContent = timings ? timings.text : '';
@@ -322,6 +322,14 @@ $('seek-collect').addEventListener('click', async () => {
 $('whisper-test').addEventListener('click', () => {
   browser.tabs.create({ url: browser.runtime.getURL('whisper/whisper-test.html') });
 });
+
+// В Chrome-сборке сбора звука и Whisper пока нет — прячем связанные кнопки
+if (!PLATFORM.timings) {
+  for (const id of ['decode-test', 'seek-collect', 'whisper-test', 'decode-result']) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
+}
 
 loadSettings()
   .then(applySettings)

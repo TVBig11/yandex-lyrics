@@ -1,0 +1,35 @@
+// Различия браузеров в одном месте.
+//
+// В Chrome нет пространства имён browser — подставляем chrome. Через прокси, чтобы
+// не менять объект chrome и при этом оставить код расширения общим: в Chrome у методов
+// промисы, поэтому вызовы вида browser.storage.local.get(...) работают как в Firefox.
+if (typeof browser === 'undefined' && typeof chrome !== 'undefined') {
+  globalThis.browser = new Proxy(chrome, {
+    get(target, prop) {
+      // В MV3 кнопка на панели инструментов называется action
+      if (prop === 'browserAction') return target.action || target.browserAction;
+      return target[prop];
+    },
+  });
+}
+
+const IS_CHROME = !browser.sidebarAction;
+const PLATFORM = {
+  chrome: IS_CHROME,
+  yandexLyrics: !IS_CHROME, // перехват LRC-файлов плеера (этап 2 порта)
+  albumYear: !IS_CHROME,    // перехват JSON с годом альбома (этап 2)
+  timings: !IS_CHROME,      // сбор звука и Whisper (этап 3)
+};
+
+// Кнопка на панели инструментов: в Firefox переключает боковую панель,
+// в Chrome открывает sidePanel (отдельной команды «переключить» там нет)
+function openTextPanel(tab) {
+  if (browser.sidebarAction) {
+    browser.sidebarAction.toggle();
+    return Promise.resolve();
+  }
+  if (browser.sidePanel && tab && tab.windowId !== undefined) {
+    return browser.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+  }
+  return Promise.resolve();
+}

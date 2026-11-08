@@ -389,10 +389,8 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (!settings.holdUntilReady) releaseHold();
 });
 
-// Кнопка на панели инструментов открывает и закрывает боковую панель
-browser.browserAction.onClicked.addListener(() => {
-  browser.sidebarAction.toggle();
-});
+// Кнопка на панели инструментов открывает панель с текстом
+browser.browserAction.onClicked.addListener((tab) => openTextPanel(tab));
 
 loadSettings().then((loaded) => { settings = loaded; });
 publish();

@@ -70,6 +70,9 @@ async function clearCache() {
 
 async function init() {
   fillSelects();
+  // В Chrome-сборке перехвата текста Яндекса и таймингов по звуку пока нет — прячем их настройки
+  if (!PLATFORM.yandexLyrics) $('sourcesSection').hidden = true;
+  if (!PLATFORM.timings) $('timingsSection').hidden = true;
   const settings = await loadSettings();
   for (const id of CHECKBOXES) $(id).checked = settings[id];
   for (const id of SELECTS) $(id).value = settings[id];

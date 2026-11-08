@@ -39,6 +39,7 @@
   ],
   "background": {
     "scripts": [
+      "platform.js",
       "settings.js",
       "lrclib.js",
       "deepseek.js",

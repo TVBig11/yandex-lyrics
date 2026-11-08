@@ -1,0 +1,87 @@
+{
+  "manifest_version": 3,
+  "name": "Тексты песен для Яндекс Музыки",
+  "version": "1.1.0",
+  "description": "Показывает текст песни, играющей в Яндекс Музыке, с переводом и подсветкой строк.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "permissions": [
+    "storage",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://lrclib.net/*",
+    "https://api.music.yandex.ru/*",
+    "https://api.music.yandex.com/*",
+    "https://api.music.yandex.by/*",
+    "https://api.music.yandex.kz/*",
+    "https://api.music.yandex.uz/*",
+    "https://api.music.yandex.net/*",
+    "*://*.music.yandex.ru/*",
+    "*://*.music.yandex.com/*",
+    "*://*.music.yandex.by/*",
+    "*://*.music.yandex.kz/*",
+    "*://*.music.yandex.uz/*",
+    "https://chat.deepseek.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Текст песни",
+    "default_icon": "icons/icon.svg"
+  },
+  "side_panel": {
+    "default_path": "sidebar/sidebar.html"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.music.yandex.ru/*",
+        "*://*.music.yandex.com/*",
+        "*://*.music.yandex.by/*",
+        "*://*.music.yandex.kz/*",
+        "*://*.music.yandex.uz/*"
+      ],
+      "js": [
+        "page-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.music.yandex.ru/*",
+        "*://*.music.yandex.com/*",
+        "*://*.music.yandex.by/*",
+        "*://*.music.yandex.kz/*",
+        "*://*.music.yandex.uz/*"
+      ],
+      "js": [
+        "platform.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
+        "platform.js",
+        "deepseek-page.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

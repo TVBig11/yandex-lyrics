@@ -61,6 +61,21 @@
   (`vendor-build*`, `node_modules`, `models-cache`, `backup-*`). Временные файлы и тестовые
   скрипты держать вне проекта, в `C:\Users\123\AppData\Local\Temp\opencode`.
 
+## Chrome-версия
+
+- Собирается командой `node build-chrome.js` в папку `yandex-lyrics-chrome` (в git она не попадает).
+- Общий код берётся из `yandex-lyrics-dev`; различия платформы — в `platform/chrome/`:
+  манифест MV3, `worker.js` (service worker через `importScripts`), `content.js` (связь со страницей),
+  `page-bridge.js` (мир страницы, `world: MAIN`), `stubs.js` (ещё не перенесённые части).
+- `platform.js` в отладочной сборке подставляет `browser` → `chrome` через прокси и задаёт флаги
+  `PLATFORM` (`yandexLyrics`, `albumYear`, `timings`). Общий код проверяет их, а не браузер.
+- Этапы порта: 1 — LRCLIB, DeepSeek, перевод, side panel; 2 — перехват текста Яндекса и года
+  альбома; 3 — сбор звука и тайминги. Сейчас готов этап 1.
+- Проверка манифеста без установки: `chrome.exe --pack-extension=<папка>` создаёт `.crx`
+  (файлы `.crx` и `.pem` после проверки удалять — ключ в git попадать не должен).
+- Автоматически загрузить распакованное расширение в Chrome нельзя: Google Chrome игнорирует
+  `--load-extension`; установка — вручную через `chrome://extensions` → «Загрузить распакованное».
+
 ## Правила работы
 
 - Отвечать пользователю по-русски; в коде и комментариях — тоже русский.

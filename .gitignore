@@ -6,6 +6,11 @@ models-cache/
 # Копии прежних основных сборок
 /backup-*/
 
+# Сборка Chrome-версии (собирается командой node build-chrome.js)
+/yandex-lyrics-chrome/
+*.crx
+*.pem
+
 # Служебное
 Thumbs.db
 .DS_Store
