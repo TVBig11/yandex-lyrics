@@ -164,6 +164,8 @@ function onYandexLyrics(lyrics) {
 
 // Текст с таймингами от Яндекса: из кеша или попросив плеер его загрузить
 async function fetchYandexLyrics(track, run) {
+  // В Chrome перехвата ответов плеера ещё нет — источник не участвует
+  if (!PLATFORM.yandexLyrics) return null;
   const cacheKey = 'ym:' + songKey(track);
   const cached = (await browser.storage.local.get(cacheKey))[cacheKey] || yandexSession.get(songKey(track));
   if (cached) return cached.status === 'found' ? cached : null; // { status: 'none' } — у Яндекса текста нет

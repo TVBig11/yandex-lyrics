@@ -32,13 +32,18 @@
     browser.runtime.sendMessage({ type: 'now-playing', track: data.track }).catch(() => {});
   });
 
-  browser.runtime.onMessage.addListener((msg) => {
+  browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'hold') toPage({ command: 'hold', key: msg.key });
     else if (msg.type === 'release') toPage({ command: 'release', key: msg.key });
     // Панель открыли на паузе — пришлём позицию ещё раз
     else if (msg.type === 'get-position') {
       lastPosition = null;
       toPage({ command: 'position' });
+    }
+    // Перехвата текста Яндекса в Chrome пока нет — отвечаем, что кнопка недоступна
+    else if (msg.type === 'ym-open') {
+      sendResponse({ result: 'disabled' });
+      return false;
     }
   });
 })();

@@ -7,6 +7,17 @@
 
 const YANDEX_SOURCE = 'Яндекс Музыка';
 let yandexLog = [];
+// Журнал года альбома (в Firefox его ведёт album-year.js)
+let yearLog = [];
+
+// Запись шага перехвата в журнал — в Chrome перехвата нет, но функция нужна коду фона
+function yandexStep(text) {
+  yandexLog = [new Date().toLocaleTimeString() + ' ' + text, ...yandexLog].slice(0, 10);
+  if (current) {
+    current.yandexDebug = yandexLog;
+    publish();
+  }
+}
 
 async function withSavedTimings(track, lyrics) {
   return lyrics;
