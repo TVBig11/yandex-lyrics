@@ -62,6 +62,8 @@ function setCurrent(tabId, track) {
     yandexDebug: yandexLog,
     // Журнал поиска года альбома (см. album-year.js)
     yearDebug: yearLog,
+    // Ход ответа DeepSeek в его вкладке (см. deepseek-page.js) — для «Диагностики»
+    deepseekDebug: current ? current.deepseekDebug : undefined,
     // Ход расчёта таймингов по звуку (см. whisper/timings.js)
     timings: changed ? null : current.timings,
   };

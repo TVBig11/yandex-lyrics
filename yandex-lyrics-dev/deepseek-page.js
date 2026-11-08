@@ -185,7 +185,10 @@
       sample({ stage: 'wait', hidden: document.hidden ? 1 : 0 });
     }
     reportDebug({ stage: 'timeout', answerChars: lastText.length });
-    return fail('timeout', 'DeepSeek не закончил отвечать за 3 минуты — подробности в «Диагностике» (deepseekDebug).');
+    const generated = samples.filter((s) => s.gen).length;
+    const maxLen = samples.reduce((max, s) => Math.max(max, s.len), 0);
+    return fail('timeout', `DeepSeek не закончил отвечать за 3 минуты: максимум ${maxLen} симв. ответа, `
+      + `генерация ${generated} с — подробности в «Диагностике» (deepseekDebug).`);
   }
 
   browser.runtime.onMessage.addListener((msg) => {
