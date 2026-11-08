@@ -96,10 +96,13 @@ function lineTimes(lines, words, model) {
   return { times: rounded, ends: endsOut };
 }
 
-// Прямой файл трека: перехваченный целиком или скачанный заново по адресу аудиоэлемента
+// Прямой файл трека: перехваченный целиком (только Firefox) или скачанный заново
+// по адресу аудиоэлемента (так работает Chrome — там перехвата тел ответов нет)
 async function directTrackBytes(src, step) {
-  const intercepted = directAudio(src, true);
-  if (intercepted.bytes) return intercepted.bytes;
+  if (typeof directAudio === 'function') {
+    const intercepted = directAudio(src, true);
+    if (intercepted.bytes) return intercepted.bytes;
+  }
   step('Скачиваю файл трека…');
   let response;
   try {
