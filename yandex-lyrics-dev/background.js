@@ -357,6 +357,14 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     reload({ dropCache: true });
     return;
   }
+  // Диагностика со страницы DeepSeek приходит из чужой вкладки — проверять её id нельзя
+  if (msg.type === 'deepseek-debug') {
+    if (current) {
+      current.deepseekDebug = msg.info;
+      publish();
+    }
+    return;
+  }
   const debugField = {
     'player-debug': 'playerDebug',
     'audio-debug': 'audioDebug',

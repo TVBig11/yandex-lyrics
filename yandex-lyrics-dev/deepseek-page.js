@@ -98,10 +98,34 @@
     return { ok: false, code, error };
   }
 
+  // Диагностика для «Диагностики» панели: посекундно, что происходит с ответом
+  const samples = [];
+  function sample(extra) {
+    if (samples.length >= 40) samples.shift();
+    samples.push({
+      t: Math.round((Date.now() - (sample.startedAt || Date.now())) / 1000),
+      len: (typeof sample.lastText === 'string' ? sample.lastText.length : 0),
+      gen: isGenerating() ? 1 : 0,
+      ...extra,
+    });
+  }
+  function reportDebug(extra) {
+    browser.runtime.sendMessage({
+      type: 'deepseek-debug',
+      info: { title: document.title, url: location.href, ...extra, samples: samples.slice() },
+    }).catch(() => {});
+  }
+
   async function ask(prompt, search) {
+    samples.length = 0;
+    sample.startedAt = Date.now();
+    sample.lastText = '';
     if (isLoginPage()) return fail('login', 'Нужно войти в DeepSeek: откройте chat.deepseek.com в Firefox и выполните вход.');
     const field = await waitFor(textarea, 20000);
-    if (!field) return fail('ui', 'На странице DeepSeek не найдено поле ввода.');
+    if (!field) {
+      reportDebug({ stage: 'no-textarea' });
+      return fail('ui', 'На странице DeepSeek не найдено поле ввода.');
+    }
 
     // Глубокое мышление для перевода не нужно и сильно замедляет ответ;
     // поиск в интернете включаем, только когда ищем сам текст песни
@@ -116,11 +140,19 @@
       const b = sendButton();
       return b && !isDisabled(b) ? b : null;
     }, 10000, 300);
-    if (!btn) return fail('ui', 'Кнопка отправки в DeepSeek не стала активной.');
+    if (!btn) {
+      reportDebug({ stage: 'no-send-button' });
+      return fail('ui', 'Кнопка отправки в DeepSeek не стала активной.');
+    }
     btn.click();
+    sample({ stage: 'sent' });
 
     const started = await waitFor(() => isGenerating() || answerElements().length > before, 15000);
-    if (!started) return fail('ui', 'Запрос не отправился: DeepSeek не начал отвечать.');
+    if (!started) {
+      reportDebug({ stage: 'not-started' });
+      return fail('ui', 'Запрос не отправился: DeepSeek не начал отвечать.');
+    }
+    sample({ stage: 'started' });
 
     const deadline = Date.now() + ANSWER_TIMEOUT_MS;
     let lastText = '';
@@ -135,6 +167,7 @@
         continueClicks++;
         cont.click();
         stableSince = Date.now();
+        sample({ stage: 'continue' });
         continue;
       }
 
@@ -143,10 +176,16 @@
         lastText = text;
         stableSince = Date.now();
       } else if (text && !isGenerating() && Date.now() - stableSince >= STABLE_MS) {
+        sample.lastText = lastText;
+        sample({ stage: 'done', hidden: document.hidden ? 1 : 0 });
+        reportDebug({ stage: 'done', answerChars: text.length });
         return { ok: true, text };
       }
+      sample.lastText = lastText;
+      sample({ stage: 'wait', hidden: document.hidden ? 1 : 0 });
     }
-    return fail('timeout', 'DeepSeek не закончил отвечать за 3 минуты.');
+    reportDebug({ stage: 'timeout', answerChars: lastText.length });
+    return fail('timeout', 'DeepSeek не закончил отвечать за 3 минуты — подробности в «Диагностике» (deepseekDebug).');
   }
 
   browser.runtime.onMessage.addListener((msg) => {
