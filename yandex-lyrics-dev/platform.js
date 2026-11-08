@@ -1,13 +1,17 @@
 // Различия браузеров в одном месте.
 //
-// В Chrome нет пространства имён browser — подставляем chrome. Через прокси, чтобы
-// не менять объект chrome и при этом оставить код расширения общим: в Chrome у методов
-// промисы, поэтому вызовы вида browser.storage.local.get(...) работают как в Firefox.
+// В Chrome часть имён другая: кнопка на панели инструментов — action, боковая панель — sidePanel.
+// Chrome уже отдаёт глобальный browser как алиас chrome, но без browserAction, поэтому код
+// расширения на нём падает. Дополняем browser через прокси, не меняя объект chrome.
 if (typeof browser === 'undefined' && typeof chrome !== 'undefined') {
-  globalThis.browser = new Proxy(chrome, {
+  globalThis.browser = chrome;
+}
+
+if (typeof browser !== 'undefined' && !browser.browserAction && typeof browser.action !== 'undefined') {
+  globalThis.browser = new Proxy(browser, {
     get(target, prop) {
       // В MV3 кнопка на панели инструментов называется action
-      if (prop === 'browserAction') return target.action || target.browserAction;
+      if (prop === 'browserAction') return target.action;
       return target[prop];
     },
   });
@@ -28,7 +32,7 @@ function openTextPanel(tab) {
     browser.sidebarAction.toggle();
     return Promise.resolve();
   }
-  if (browser.sidePanel && tab && tab.windowId !== undefined) {
+  if (browser.sidePanel && browser.sidePanel.open && tab && tab.windowId !== undefined) {
     return browser.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
   }
   return Promise.resolve();

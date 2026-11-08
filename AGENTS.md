@@ -69,6 +69,8 @@
   `page-bridge.js` (мир страницы, `world: MAIN`), `stubs.js` (ещё не перенесённые части).
 - `platform.js` в отладочной сборке подставляет `browser` → `chrome` через прокси и задаёт флаги
   `PLATFORM` (`yandexLyrics`, `albumYear`, `timings`). Общий код проверяет их, а не браузер.
+  Важно: Chrome сам заводит глобальный `browser` как алиас `chrome`, но без `browserAction` —
+  поэтому прокси ставится не по «пустоте» `browser`, а по отсутствию `browser.browserAction`.
 - Этапы порта: 1 — LRCLIB, DeepSeek, перевод, side panel; 2 — перехват текста Яндекса и года
   альбома; 3 — сбор звука и тайминги. Сейчас готов этап 1.
 - Проверка манифеста без установки: `chrome.exe --pack-extension=<папка>` создаёт `.crx`
