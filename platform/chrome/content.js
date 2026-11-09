@@ -376,8 +376,6 @@
             const mp3Reply = await askPage('fetch-audio', { url: fileUrl }, 120000);
             const mp3Bytes = mp3Reply && mp3Reply.bytes;
             if (mp3Bytes && mp3Bytes.length) {
-              // Не проверяем по первым байтам: вдруг это mp3 без ID3. Расшифрует offscreen —
-              // и если это шифр, ошибка покажет его начало.
               const head = Array.from(mp3Bytes.slice(0, 8))
                 .map((b) => b.toString(16).padStart(2, '0')).join(' ');
               return {
@@ -388,7 +386,10 @@
                 info: `mp3 с сервера: ${(mp3Bytes.length / 1048576).toFixed(2)} МБ, начало ${head}`,
               };
             }
-            mp3Note = 'mp3 не скачался';
+            mp3Note = 'mp3 не скачался; url: ' + String(fileUrl).slice(0, 160)
+              + (mp3Reply
+                ? ` (ответ ${mp3Reply.status || '—'}` + (mp3Reply.error ? ', ' + mp3Reply.error : '') + ')'
+                : ' (вкладка не ответила)');
           } else {
             // Не удалось собрать адрес файла: покажем ссылку и что вернул запрос по ней
             const xmlReply = await askPage('fetch-text', { url: link }, 20000);
