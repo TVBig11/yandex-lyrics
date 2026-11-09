@@ -385,10 +385,14 @@
             }
             mp3Note = 'mp3 тоже пришёл зашифрованным';
           } else {
+            // Не удалось собрать адрес файла: покажем и сам ответ, и разобранный XML
+            const xmlReply = await askPage('fetch-text', { url: link }, 20000);
             mp3Note = 'не удалось собрать ссылку из download-info';
+            if (xmlReply && xmlReply.text) mp3Note += '; xml: ' + xmlReply.text.slice(0, 160);
           }
         } else {
           mp3Note = `mp3-варианта нет (ответ ${info ? info.status : '—'})`;
+          if (info && info.snippet) mp3Note += '; ' + info.snippet.slice(0, 200);
         }
       } else {
         mp3Note = 'неизвестен id трека';
