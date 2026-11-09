@@ -510,7 +510,12 @@
       // который отдаёт уже расшифрованный звук
       (async () => {
         try {
-          const res = await fetch(data.url, { credentials: 'include' });
+          // Для CDN (mds.yandex.net) куки не нужны — подпись уже в адресе, а с include
+          // запрос падает на CORS
+          const isMds = /(^|\.)mds\.yandex\.net$/.test((() => {
+            try { return new URL(data.url).hostname; } catch { return ''; }
+          })());
+          const res = await fetch(data.url, { credentials: isMds ? 'omit' : 'include' });
           const buffer = await res.arrayBuffer();
           post({
             kind: 'audio-bytes',
