@@ -368,6 +368,8 @@
       let mp3Note = '';
       if (trackId) {
         const info = await askPage('download-info', { trackId }, 20000);
+        mp3Note = `dl-info: ${info ? info.status : '—'}`;
+        if (info && info.snippet) mp3Note += ' [' + info.snippet.slice(0, 240) + ']';
         const link = pickMp3(info && info.json);
         if (link) {
           const fileUrl = await resolveFileUrl(link);
@@ -385,14 +387,18 @@
             }
             mp3Note = 'mp3 тоже пришёл зашифрованным';
           } else {
-            // Не удалось собрать адрес файла: покажем и сам ответ, и разобранный XML
+            // Не удалось собрать адрес файла: покажем ссылку и что вернул запрос по ней
             const xmlReply = await askPage('fetch-text', { url: link }, 20000);
-            mp3Note = 'не удалось собрать ссылку из download-info';
-            if (xmlReply && xmlReply.text) mp3Note += '; xml: ' + xmlReply.text.slice(0, 160);
+            mp3Note = 'не удалось собрать ссылку; url: ' + String(link).slice(0, 140);
+            if (xmlReply) {
+              mp3Note += ` (ответ ${xmlReply.status || '—'}` + (xmlReply.error ? ', ' + xmlReply.error : '')
+                + (xmlReply.text ? ', текст: ' + xmlReply.text.slice(0, 140) : ', пусто') + ')';
+            } else {
+              mp3Note += ' (вкладка не ответила)';
+            }
           }
         } else {
-          mp3Note = `mp3-варианта нет (ответ ${info ? info.status : '—'})`;
-          if (info && info.snippet) mp3Note += '; ' + info.snippet.slice(0, 200);
+          mp3Note += ', mp3-варианта нет';
         }
       } else {
         mp3Note = 'неизвестен id трека';
