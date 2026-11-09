@@ -523,6 +523,42 @@
           post({ kind: 'audio-bytes', id: data.id, error: String((e && e.message) || e) });
         }
       })();
+    } else if (data.command === 'fetch-text') {
+      // Текстовый ответ (например, XML с подписью ссылки на файл)
+      (async () => {
+        try {
+          const res = await fetch(data.url, { credentials: 'include' });
+          const text = await res.text();
+          post({ kind: 'text-response', id: data.id, status: res.status, text: text.slice(0, 2000) });
+        } catch (e) {
+          post({ kind: 'text-response', id: data.id, error: String((e && e.message) || e) });
+        }
+      })();
+    } else if (data.command === 'download-info') {
+      // Список вариантов потока для трека: у Яндекса есть и mp3, и aac, и flac
+      (async () => {
+        try {
+          const url = 'https://api.music.yandex.ru/tracks/'
+            + encodeURIComponent(data.trackId) + '/download-info';
+          const res = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
+          const text = await res.text();
+          let json = null;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            // не JSON — покажем начало ответа в диагностике
+          }
+          post({
+            kind: 'download-info',
+            id: data.id,
+            status: res.status,
+            json,
+            snippet: text.slice(0, 400),
+          });
+        } catch (e) {
+          post({ kind: 'download-info', id: data.id, error: String((e && e.message) || e) });
+        }
+      })();
     }
   });
 

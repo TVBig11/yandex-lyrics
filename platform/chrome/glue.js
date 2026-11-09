@@ -6,6 +6,9 @@
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!current || !sender.tab || sender.tab.id !== current.tabId) return;
 
+  // Номер трека в Яндекс Музыке — он же нужен, чтобы попросить mp3-вариант для таймингов
+  if (msg.trackId) current.yandexTrackId = msg.trackId;
+
   if (msg.type === 'ym-request') {
     yandexStep(`запрос текста трека ${msg.trackId}`);
   } else if (msg.type === 'ym-link') {

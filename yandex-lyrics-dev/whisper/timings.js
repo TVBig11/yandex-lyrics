@@ -269,7 +269,10 @@ async function makeTimings() {
     forgetHold();
 
     step('Ставлю трек на паузу и собираю звук…');
-    const collected = await browser.tabs.sendMessage(tabId, { type: 'timings-collect' });
+    const collected = await browser.tabs.sendMessage(tabId, {
+      type: 'timings-collect',
+      trackId: current.yandexTrackId,
+    });
     if (!collected) throw new Error('вкладка Яндекс Музыки не ответила');
     if (!collected.ok) throw new Error(collected.error);
     if (!alive()) return;

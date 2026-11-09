@@ -289,13 +289,45 @@
     return 'другой';
   }
 
+  // Из ответа download-info выбираем mp3 (самый высокий битрейт)
+  function pickMp3(json) {
+    const list = Array.isArray(json) ? json
+      : (json && (json.result || json.variants || json.downloadInfo)) || null;
+    if (!Array.isArray(list)) return null;
+    const mp3 = list.filter((v) => v && String(v.codec || '').toLowerCase() === 'mp3');
+    mp3.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+    const best = mp3[0];
+    if (!best) return null;
+    return best.directLink || best.downloadUrl || best.url || best.downloadInfoUrl || null;
+  }
+
+  // Ссылка вида …/download-info/… отдаёт XML с подписью: собираем из неё адрес файла
+  async function resolveFileUrl(link) {
+    if (!link) return null;
+    if (!/download-info/.test(link)) return link;
+    const reply = await askPage('fetch-text', { url: link }, 20000);
+    const xml = reply && reply.text;
+    if (!xml) return null;
+    const get = (tag) => {
+      const m = xml.match(new RegExp('<' + tag + '>([^<]+)</' + tag + '>'));
+      return m ? m[1] : null;
+    };
+    const host = get('host');
+    const path = get('path');
+    const ts = get('ts');
+    const s = get('s');
+    if (!host || !path || !ts || !s) return null;
+    return `https://${host}/get-mp3/${s}/${ts}${path}`;
+  }
+
   // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
-  async function collectForTimings() {
+  async function collectForTimings(collectMsg) {
     const reply = await askPage('collect-state');
     const state = reply && reply.state;
     if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
     postCommand('pause');
     const kind = streamKind(state.src);
+    const trackId = collectMsg && collectMsg.trackId;
     const hasSegments = Boolean(state.coverage && state.coverage.count > 0);
     const mseAttempt = state.mode === 'MediaSource' || hasSegments;
 
@@ -332,8 +364,37 @@
           info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
         };
       }
-      // Пришёл шифр: пробуем перевести плеер в MediaSource — там расшифровка внутри плеера.
-      // Плеер меняет режим при воспроизведении и перемотке, поэтому пробуем дважды.
+      // Пришёл шифр: сначала пробуем mp3-вариант — он у Яндекса не зашифрован
+      let mp3Note = '';
+      if (trackId) {
+        const info = await askPage('download-info', { trackId }, 20000);
+        const link = pickMp3(info && info.json);
+        if (link) {
+          const fileUrl = await resolveFileUrl(link);
+          if (fileUrl) {
+            const mp3Reply = await askPage('fetch-audio', { url: fileUrl }, 120000);
+            const mp3Bytes = mp3Reply && mp3Reply.bytes;
+            if (mp3Bytes && mp3Bytes.length && !looksEncrypted(mp3Bytes)) {
+              return {
+                ok: true,
+                mode: 'direct',
+                bytesBase64: bytesToBase64(mp3Bytes),
+                bytesLength: mp3Bytes.length,
+                info: `mp3 с сервера: ${(mp3Bytes.length / 1048576).toFixed(2)} МБ`,
+              };
+            }
+            mp3Note = 'mp3 тоже пришёл зашифрованным';
+          } else {
+            mp3Note = 'не удалось собрать ссылку из download-info';
+          }
+        } else {
+          mp3Note = `mp3-варианта нет (ответ ${info ? info.status : '—'})`;
+        }
+      } else {
+        mp3Note = 'неизвестен id трека';
+      }
+
+      // Дальше — попытка перевести плеер в MediaSource
       let switched = null;
       for (const target of [0, Math.round((state.duration || 0) / 2)]) {
         postCommand('seek', { time: target });
@@ -363,7 +424,7 @@
       return {
         ok: false,
         error: `плеер отдаёт этот трек зашифрованным (режим «прямой файл», поток ${kind}), `
-          + 'и перевести его в MediaSource не получилось — тайминги для него недоступны',
+          + `перевести его в MediaSource не получилось, ${mp3Note} — тайминги для него недоступны`,
       };
     }
     return { ok: false, error: 'не удалось определить источник звука' };
@@ -463,7 +524,7 @@
       runSeekCollect().then(sendResponse);
       return true;
     } else if (msg.type === 'timings-collect') {
-      collectForTimings().then(sendResponse);
+      collectForTimings(msg).then(sendResponse);
       return true;
     } else if (msg.type === 'audio-decode-test') {
       decodeCurrent().then(sendResponse);
