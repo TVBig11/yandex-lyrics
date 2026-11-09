@@ -533,7 +533,10 @@
       // Текстовый ответ (например, XML с подписью ссылки на файл)
       (async () => {
         try {
-          const res = await fetch(data.url, { credentials: 'include' });
+          const isMds = /(^|\.)mds\.yandex\.net$/.test((() => {
+            try { return new URL(data.url).hostname; } catch { return ''; }
+          })());
+          const res = await fetch(data.url, { credentials: isMds ? 'omit' : 'include' });
           const text = await res.text();
           post({ kind: 'text-response', id: data.id, status: res.status, text: text.slice(0, 2000) });
         } catch (e) {

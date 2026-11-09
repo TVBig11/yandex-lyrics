@@ -301,17 +301,14 @@
     return best.directLink || best.downloadUrl || best.url || best.downloadInfoUrl || null;
   }
 
-  // Ссылка из download-info уже прямая (storage.mds.yandex.net/file-download-info). Старая
-  // схема отдаёт XML с подписью — её разбираем только если ссылка не похожа на файл.
+  // Ссылка из download-info ведёт на XML с подписью (host/path/ts/s) — собираем из него адрес
   async function resolveFileUrl(link) {
     if (!link) return null;
-    if (/storage\.mds\.yandex\.net|file-download-info/.test(link)) return link;
-    if (!/download-info/.test(link)) return link;
     const reply = await askPage('fetch-text', { url: link }, 20000);
     const xml = reply && reply.text;
     if (!xml) return null;
     const get = (tag) => {
-      const m = xml.match(new RegExp('<' + tag + '>([^<]+)</' + tag + '>'));
+      const m = xml.match(new RegExp('<' + tag + '>([^<]*)</' + tag + '>'));
       return m ? m[1] : null;
     };
     const host = get('host');
