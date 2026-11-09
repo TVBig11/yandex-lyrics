@@ -274,12 +274,22 @@
     return true;
   }
 
+  // Тип потока в адресе: raw — обычный файл, crypt — зашифрованный
+  function streamKind(src) {
+    const url = String(src || '');
+    if (url.includes('/music-v2/raw/')) return 'raw';
+    if (url.includes('/music-v2/crypt/')) return 'crypt';
+    if (url.startsWith('blob:')) return 'blob';
+    return 'другой';
+  }
+
   // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
   async function collectForTimings() {
     const reply = await askPage('collect-state');
     const state = reply && reply.state;
     if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
     postCommand('pause');
+    const kind = streamKind(state.src);
     if (state.mode === 'MediaSource') {
       postCommand('seek', { time: 0 });
       await sleep(500);
@@ -310,7 +320,7 @@
           mode: 'direct',
           bytesBase64: bytesToBase64(bytes),
           bytesLength: bytes.length,
-          info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ`,
+          info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
         };
       }
       // Пришёл шифр: пробуем перевести плеер в MediaSource — там расшифровка внутри плеера.
@@ -343,7 +353,7 @@
       }
       return {
         ok: false,
-        error: 'плеер отдаёт этот трек зашифрованным (режим «прямой файл»), '
+        error: `плеер отдаёт этот трек зашифрованным (режим «прямой файл», поток ${kind}), `
           + 'и перевести его в MediaSource не получилось — тайминги для него недоступны',
       };
     }
