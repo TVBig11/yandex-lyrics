@@ -190,23 +190,29 @@
     const firstReply = await askPage('collect-state');
     const first = firstReply && firstReply.state;
     if (!first) return { ok: false, error: 'страница не ответила' };
-    if (first.mode !== 'MediaSource') return { ok: false, error: 'трек играет не через MediaSource' };
+    // Сегменты есть — собираем их, даже если элемент числится «прямым файлом»:
+    // плеер может держать MediaSource отдельно от src
+    const hasSegments = first.coverage && first.coverage.count > 0;
+    if (first.mode !== 'MediaSource' && !hasSegments) return { ok: false, error: 'трек играет не через MediaSource' };
     if (!first.paused) return { ok: false, error: 'сначала поставьте трек на паузу' };
     if (!first.duration) return { ok: false, error: 'неизвестна длительность трека' };
 
-    const duration = first.duration;
-    let cov = first.coverage || { until: 0, total: 0, gaps: 0, count: 0 };
+    // Собираем только буферы не старее текущего, чтобы не смешать с предыдущими треками
+    const fromId = first.lastId || 0;
+    let cov = (first.coverage && first.coverage.count > 0)
+      ? first.coverage
+      : { until: 0, total: 0, gaps: 0, count: 0 };
     let steps = 0;
     let stuck = 0;
     let stopReason = 'собран до конца';
 
-    while (cov.until < duration - COLLECT_END_SLACK_S) {
+    while (cov.until < first.duration - COLLECT_END_SLACK_S) {
       if (steps >= COLLECT_MAX_STEPS || performance.now() - started > COLLECT_MAX_MS) {
         stopReason = 'превышен лимит шагов или времени';
         break;
       }
       steps++;
-      const target = Math.min(cov.until + 0.5, duration - COLLECT_END_SLACK_S);
+      const target = Math.min(cov.until + 0.5, first.duration - COLLECT_END_SLACK_S);
       postCommand('seek', { time: target });
       const fromUntil = cov.until;
       const stepStarted = performance.now();
@@ -214,7 +220,7 @@
       let lastGrowth = 0;
       while (performance.now() - stepStarted < COLLECT_STEP_TIMEOUT_MS) {
         await sleep(100);
-        const reply = await askPage('collect-state', {}, 3000);
+        const reply = await askPage('collect-state', { fromId }, 3000);
         const state = reply && reply.state;
         if (!state) break;
         // Плеер после перемотки может сам включить звук — снова ставим паузу
@@ -234,12 +240,12 @@
     }
 
     postCommand('pause');
-    const bytesReply = await askPage('collect-bytes', {}, 30000);
+    const bytesReply = await askPage('collect-bytes', { fromId }, 30000);
     const bytes = bytesReply && bytesReply.bytes;
     const result = {
       steps,
       tookMs: Math.round(performance.now() - started),
-      trackSeconds: duration,
+      trackSeconds: first.duration,
       collectedUntil: cov.until,
       collectedSeconds: cov.total,
       gaps: cov.gaps,
@@ -290,24 +296,27 @@
     if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
     postCommand('pause');
     const kind = streamKind(state.src);
-    if (state.mode === 'MediaSource') {
+    const hasSegments = Boolean(state.coverage && state.coverage.count > 0);
+    const mseAttempt = state.mode === 'MediaSource' || hasSegments;
+
+    if (mseAttempt) {
       postCommand('seek', { time: 0 });
       await sleep(500);
       postCommand('pause');
       const collected = await collectTrack();
-      if (!collected.ok) return { ok: false, error: 'не удалось собрать трек: ' + collected.error };
-      if (collected.collectedUntil < collected.trackSeconds - COLLECT_END_SLACK_S) {
+      if (collected.ok && collected.collectedUntil >= collected.trackSeconds - COLLECT_END_SLACK_S) {
         return {
-          ok: false,
-          error: `трек собран не целиком: до ${collected.collectedUntil} с из ${collected.trackSeconds} с`,
+          ok: true,
+          mode: 'MediaSource',
+          bytesBase64: bytesToBase64(collected.bytes),
+          bytesLength: collected.bytes.length,
+          info: `сегментов MediaSource: ${collected.segments}`,
         };
       }
-      return {
-        ok: true,
-        mode: 'MediaSource',
-        bytesBase64: bytesToBase64(collected.bytes),
-        bytesLength: collected.bytes.length,
-      };
+      // Сегментов не собралось — если есть прямой адрес, пробуем его ниже
+      if (!state.src) {
+        return { ok: false, error: 'не удалось собрать трек: ' + (collected.error || 'сегменты не собраны') };
+      }
     }
 
     // Прямой файл: просим страницу скачать его сама — так файл идёт через её запросы

@@ -233,19 +233,20 @@
     // страница может не дать переопределить — тогда сбор звука недоступен
   }
 
-  // Собранные сегменты всех буферов: до какой секунды без пропусков, сколько всего
-  function collectCoverage() {
+  // Собранные сегменты: только буферы с номером не меньше fromId — чтобы не смешать треки
+  function collectCoverage(fromId = 0) {
     if (typeof mp4MergeSegments !== 'function') return null;
-    const collectors = mseRecords.map((r) => r.collector).filter(Boolean);
-    const segments = mp4MergeSegments(collectors);
-    return mp4Coverage(segments);
+    const collectors = mseRecords.filter((r) => r.id >= fromId)
+      .map((r) => r.collector).filter(Boolean);
+    return mp4Coverage(mp4MergeSegments(collectors));
   }
 
-  function collectState() {
+  function collectState(fromId = 0) {
     const media = currentMedia();
-    const coverage = collectCoverage();
+    const coverage = collectCoverage(fromId);
     // Длительность берём у элемента; если плеер её ещё не сообщил — по собранным сегментам
     const mediaDuration = media && Number.isFinite(media.duration) && media.duration > 0 ? media.duration : null;
+    const records = mseRecords.filter((r) => r.id >= fromId);
     return {
       mode: readMode(),
       duration: mediaDuration
@@ -254,9 +255,10 @@
       position: media && Number.isFinite(media.currentTime) ? Number(media.currentTime.toFixed(1)) : null,
       paused: media ? media.paused : true,
       src: media ? String(media.currentSrc || media.src || '') : null,
-      buffers: mseRecords.length,
-      appends: mseRecords.reduce((sum, r) => sum + r.appends, 0),
-      bytes: mseRecords.reduce((sum, r) => sum + r.bytes, 0),
+      buffers: records.length,
+      lastId: mseRecords.length ? mseRecords[mseRecords.length - 1].id : 0,
+      appends: records.reduce((sum, r) => sum + r.appends, 0),
+      bytes: records.reduce((sum, r) => sum + r.bytes, 0),
       coverage: coverage
         ? {
           until: Number(coverage.until.toFixed(2)),
@@ -270,9 +272,10 @@
   }
 
   // Инициализирующий сегмент + все медиасегменты по порядку — готовый fMP4 для расшифровки
-  function collectBytes() {
+  function collectBytes(fromId = 0) {
     if (typeof mp4MergeSegments !== 'function') return null;
-    const collectors = mseRecords.map((r) => r.collector).filter(Boolean);
+    const collectors = mseRecords.filter((r) => r.id >= fromId)
+      .map((r) => r.collector).filter(Boolean);
     const segments = mp4MergeSegments(collectors);
     const withInit = collectors.find((c) => c.init);
     if (!withInit || !segments.length) return null;
@@ -497,10 +500,10 @@
     else if (data.command === 'play') resumePlayback();
     else if (data.command === 'seek') seekTo(data.time);
     else if (data.command === 'collect-state') {
-      post({ kind: 'collect-state', id: data.id, state: collectState() });
+      post({ kind: 'collect-state', id: data.id, state: collectState(data.fromId || 0) });
     } else if (data.command === 'collect-bytes') {
       // Байты передаём как есть: postMessage копирует типизированный массив
-      post({ kind: 'collect-bytes', id: data.id, bytes: collectBytes() });
+      post({ kind: 'collect-bytes', id: data.id, bytes: collectBytes(data.fromId || 0) });
     } else if (data.command === 'fetch-audio') {
       // Просим страницу скачать файл сама: её запрос проходит через service worker плеера,
       // который отдаёт уже расшифрованный звук
