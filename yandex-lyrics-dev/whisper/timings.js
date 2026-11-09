@@ -269,9 +269,12 @@ async function makeTimings() {
     forgetHold();
 
     step('Ставлю трек на паузу и собираю звук…');
+    // id трека: запомненный из перехвата или сохранённый вместе с текстом Яндекса
+    const yandexId = current.yandexTrackId
+      || (lyrics.source === YANDEX_SOURCE && lyrics.sourceId ? lyrics.sourceId : undefined);
     const collected = await browser.tabs.sendMessage(tabId, {
       type: 'timings-collect',
-      trackId: current.yandexTrackId,
+      trackId: yandexId,
     });
     if (!collected) throw new Error('вкладка Яндекс Музыки не ответила');
     if (!collected.ok) throw new Error(collected.error);

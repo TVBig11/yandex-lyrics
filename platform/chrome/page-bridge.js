@@ -361,6 +361,7 @@
       .map((album) => ({ album: String(album.title), year: album.year }));
     if (!albums.length) return null;
     return {
+      id: Number(item.id) || null,
       artist: (item.artists || []).map((a) => (a && a.name) || '').join(', '),
       title: item.title,
       albums,

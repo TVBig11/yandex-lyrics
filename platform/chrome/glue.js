@@ -30,6 +30,12 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     });
   } else if (msg.type === 'ym-tracks') {
     rememberTrackYears(msg.tracks);
+    // Запоминаем номер трека для текущей песни: он нужен, чтобы просить mp3 для таймингов
+    if (current && current.track && Array.isArray(msg.tracks)) {
+      const key = songKey(current.track);
+      const match = msg.tracks.find((item) => item && item.id && songKey({ artist: item.artist, title: item.title }) === key);
+      if (match) current.yandexTrackId = match.id;
+    }
   }
 });
 
