@@ -241,6 +241,21 @@
     return mp4Coverage(mp4MergeSegments(collectors));
   }
 
+  // Какие аудио-запросы недавно проходили через страницу (для диагностики)
+  function recentAudioUrls() {
+    const fromTiming = [];
+    try {
+      for (const entry of performance.getEntriesByType('resource')) {
+        if (/get-file-info|download-info|music-v2\/(crypt|raw)|\/get-mp3\//.test(entry.name)) {
+          fromTiming.push(String(entry.name).slice(0, 180));
+        }
+      }
+    } catch {
+      // performance может быть недоступен
+    }
+    return [...new Set([...seenAudioUrls, ...fromTiming])].slice(-4);
+  }
+
   function collectState(fromId = 0) {
     const media = currentMedia();
     const coverage = collectCoverage(fromId);
@@ -275,6 +290,7 @@
         count: audioSources.length,
         hasKey: audioSources.some((e) => e.key),
         source: audioSources[0] || null,
+        seen: recentAudioUrls(),
       },
     };
   }
@@ -410,6 +426,29 @@
   let audioSources = [];
   let audioSourceEndpoint = '';
   let audioSourceTrackId = '';
+  // Адреса потоков, которые удалось увидеть в ответах API — для диагностики
+  let seenAudioUrls = [];
+
+  // Строки-адреса аудио в любом JSON от плеера
+  function findAudioUrls(root) {
+    const found = [];
+    const stack = [root];
+    let budget = 200000;
+    while (stack.length && budget-- > 0) {
+      const node = stack.pop();
+      if (typeof node === 'string') {
+        if (/music-v2\/(crypt|raw)|\/get-mp3\/|\/get-file-info/.test(node)) found.push(node);
+        continue;
+      }
+      if (!node || typeof node !== 'object') continue;
+      if (Array.isArray(node)) {
+        for (const value of node) stack.push(value);
+        continue;
+      }
+      for (const key in node) stack.push(node[key]);
+    }
+    return [...new Set(found)].slice(0, 3).map((url) => String(url).slice(0, 180));
+  }
 
   // Обход JSON в поисках объектов с адресом файла и признаками потока
   function collectFileEntries(root) {
@@ -494,6 +533,12 @@
       data = JSON.parse(text);
     } catch {
       return;
+    }
+    // Адреса потоков, которые плеер получает от API — пригодятся в диагностике
+    const audioUrls = findAudioUrls(data);
+    if (audioUrls.length) {
+      seenAudioUrls = audioUrls;
+      post({ kind: 'audio-urls', urls: seenAudioUrls });
     }
     const lyricsMatch = url.match(/\/tracks\/([^/?#]+)\/lyrics/);
     if (lyricsMatch) {

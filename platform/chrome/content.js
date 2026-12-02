@@ -357,6 +357,11 @@
       } else {
         note = 'страница не ответила на запрос источника';
       }
+      // Какие адреса потоков видела страница — чтобы понять, куда ходит плеер
+      if (sourceReply && sourceReply.seen && sourceReply.seen.length) {
+        note += ' · запросы: '
+          + sourceReply.seen.slice(0, 2).map((u) => String(u).slice(0, 120)).join(' | ');
+      }
 
       // Сначала файл из get-file-info: он точно того кодека, для которого выдан ключ
       if (source && source.key) {
@@ -412,6 +417,11 @@
           bytesLength: bytes.length,
           info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
         };
+      }
+      if (bytes && bytes.length) {
+        const head = Array.from(bytes.slice(0, 12))
+          .map((b) => b.toString(16).padStart(2, '0')).join(' ');
+        note += ` · ${(fetched && fetched.contentType) || 'тип?'} · начало ${head}`;
       }
       if (bytes && bytes.length && source && source.key) {
         try {
