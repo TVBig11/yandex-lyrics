@@ -106,6 +106,23 @@ async function load({ model, device, dtype, wasmPaths, bufferCache }) {
   return Math.round(performance.now() - started);
 }
 
+// Whisper иногда зацикливается на одном слове (особенно на инструментальных проигрышах)
+function dropRepeatRuns(words, limit = 4) {
+  const out = [];
+  let run = 1;
+  for (const word of words) {
+    const prev = out[out.length - 1];
+    if (prev && prev.text.toLowerCase() === word.text.toLowerCase()) {
+      run++;
+      if (run > limit) continue;
+    } else {
+      run = 1;
+    }
+    out.push(word);
+  }
+  return out;
+}
+
 async function transcribe({ pcm, language }) {
   const total = Math.max(1, Math.ceil(Math.max(0, pcm.length / SAMPLE_RATE - WINDOW_S) / STEP_S) + 1);
   const all = [];
@@ -128,7 +145,7 @@ async function transcribe({ pcm, language }) {
     all.push(...words);
     self.postMessage({ type: 'window', index: i, total, words, ms: Math.round(performance.now() - t) });
   }
-  return { words: all, ms: Math.round(performance.now() - started) };
+  return { words: dropRepeatRuns(all), ms: Math.round(performance.now() - started) };
 }
 
 self.onmessage = async (event) => {
