@@ -177,6 +177,24 @@
     });
   }
 
+  // Плеер выбирает «прямой файл», если браузер умеет играть его сам. Заставляем его
+  // перейти на MediaSource: сообщаем, что MP4/AAC напрямую не поддерживается. Обычный mp3
+  // не трогаем — запасной вариант воспроизведения остаётся.
+  function forceMediaSourceMode() {
+    if (window.__ylMseForced) return;
+    window.__ylMseForced = true;
+    try {
+      const originalCanPlayType = HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType = function (type) {
+        const t = String(type || '').toLowerCase();
+        if (t.includes('audio/mp4') || t.includes('audio/aac') || t.includes('audio/x-m4a')) return '';
+        return originalCanPlayType.apply(this, arguments);
+      };
+    } catch {
+      // страница может запретить — тогда останется прежний режим
+    }
+  }
+
   // --- Сбор звука: те же данные, что плеер отдаёт в MediaSource ---
   // В Firefox это делается хуками через wrappedJSObject, здесь — обычным переопределением
   // прототипов в мире страницы. Сегменты разбирает mp4.js (загружается перед этим скриптом).
@@ -495,6 +513,7 @@
     const data = event.data;
     if (!data || data.source !== EXT || data.kind !== 'command') return;
     if (data.command === 'hold') startHold();
+    else if (data.command === 'force-mse') forceMediaSourceMode();
     else if (data.command === 'release') resumePlayback();
     else if (data.command === 'position') postState();
     else if (data.command === 'pause') pausePlayback();

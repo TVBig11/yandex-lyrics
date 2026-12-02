@@ -321,6 +321,9 @@
 
   // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
   async function collectForTimings(collectMsg) {
+    // Заставляем плеер перейти на MediaSource: сообщаем, что прямой MP4/AAC не поддерживается
+    postCommand('force-mse');
+    await sleep(300);
     const reply = await askPage('collect-state');
     const state = reply && reply.state;
     if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
