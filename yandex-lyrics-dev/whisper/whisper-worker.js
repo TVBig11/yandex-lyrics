@@ -119,10 +119,12 @@ async function transcribe({ pcm, language }) {
     // Из перекрытия берём слова той половины, что ближе к середине своего окна
     const from = i === 0 ? 0 : offset + (WINDOW_S - STEP_S) / 2;
     const to = last ? Infinity : offset + STEP_S + (WINDOW_S - STEP_S) / 2;
+    // Whisper иногда «слышит» слова за концом среза (особенно в тишине в конце трека)
+    const sliceEnd = offset + slice.length / SAMPLE_RATE;
     const words = (out.chunks || [])
       .filter((c) => c.timestamp && typeof c.timestamp[0] === 'number')
       .map((c) => ({ text: c.text.trim(), start: c.timestamp[0] + offset, end: (c.timestamp[1] ?? c.timestamp[0]) + offset }))
-      .filter((w) => w.text && w.start >= from && w.start < to);
+      .filter((w) => w.text && w.start >= from && w.start < to && w.start < sliceEnd);
     all.push(...words);
     self.postMessage({ type: 'window', index: i, total, words, ms: Math.round(performance.now() - t) });
   }
