@@ -193,7 +193,26 @@
     } catch {
       // страница может запретить — тогда останется прежний режим
     }
+    try {
+      const originalDecodingInfo = navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo;
+      if (originalDecodingInfo) {
+        navigator.mediaCapabilities.decodingInfo = function (configuration) {
+          const contentType = String((configuration && configuration.audio && configuration.audio.contentType) || '').toLowerCase();
+          return originalDecodingInfo.apply(this, arguments).then((result) => {
+            if (contentType.includes('audio/mp4') || contentType.includes('audio/aac') || contentType.includes('audio/x-m4a')) {
+              return { ...result, supported: false };
+            }
+            return result;
+          });
+        };
+      }
+    } catch {
+      // не критично
+    }
   }
+
+  // Сразу, до скриптов плеера: чтобы выбор источника уже шёл через MediaSource
+  forceMediaSourceMode();
 
   // --- Сбор звука: те же данные, что плеер отдаёт в MediaSource ---
   // В Firefox это делается хуками через wrappedJSObject, здесь — обычным переопределением
