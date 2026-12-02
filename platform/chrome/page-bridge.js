@@ -246,14 +246,14 @@
     const fromTiming = [];
     try {
       for (const entry of performance.getEntriesByType('resource')) {
-        if (/get-file-info|download-info|music-v2\/(crypt|raw)|\/get-mp3\//.test(entry.name)) {
+        if (/file-info|download-info|music-v2\/(crypt|raw)|\/get-mp3\/|ysign|strm\.yandex/.test(entry.name)) {
           fromTiming.push(String(entry.name).slice(0, 180));
         }
       }
     } catch {
       // performance может быть недоступен
     }
-    return [...new Set([...seenAudioUrls, ...fromTiming])].slice(-4);
+    return [...new Set([...seenAudioUrls, ...fromTiming])].slice(-6);
   }
 
   function collectState(fromId = 0) {
@@ -489,7 +489,8 @@
     const rank = (e) => (e.codec === 'mp3' ? 0 : e.codec.includes('aac') ? 1 : e.codec.includes('flac') ? 2 : 3);
     entries.sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0) || rank(a) - rank(b));
     if (entries.length) audioSources = entries;
-    audioSourceEndpoint = url.includes('/get-file-info') ? 'get-file-info' : 'download-info';
+    audioSourceEndpoint = url.includes('get-file-info') ? 'get-file-info'
+      : url.includes('file-info') ? 'file-info' : 'download-info';
     const trackMatch = url.match(/[?&]trackId=([^&]+)/)
       || url.match(/\/tracks\/([^/?#]+)\/download-info/);
     audioSourceTrackId = trackMatch ? decodeURIComponent(trackMatch[1]) : '';
@@ -525,8 +526,8 @@
       return;
     }
 
-    // Дальше — только ответы API Яндекса
-    if (!url.includes('api.music.yandex.')) return;
+    // Дальше — только ответы Яндекса (API и сам сайт)
+    if (!/yandex\.(ru|com|by|kz|uz|net)\//.test(url)) return;
     if (text.length > MAX_JSON_BYTES) return;
     let data;
     try {
@@ -547,7 +548,7 @@
       return;
     }
     // Данные о файле: отсюда возьмём ключ расшифровки encraw
-    if (url.includes('/get-file-info') || /\/tracks\/[^/?#]+\/download-info/.test(url)) {
+    if (/file-info|download-info/.test(url)) {
       handleFileInfo(url, data);
       return;
     }
@@ -654,6 +655,7 @@
             bytes: new Uint8Array(buffer),
             contentType: res.headers.get('content-type') || '',
             range: res.headers.get('content-range') || '',
+            headers: Object.fromEntries(res.headers.entries()),
           });
         } catch (e) {
           post({ kind: 'audio-bytes', id: data.id, error: String((e && e.message) || e) });

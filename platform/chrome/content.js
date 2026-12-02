@@ -360,7 +360,7 @@
       // Какие адреса потоков видела страница — чтобы понять, куда ходит плеер
       if (sourceReply && sourceReply.seen && sourceReply.seen.length) {
         note += ' · запросы: '
-          + sourceReply.seen.slice(0, 2).map((u) => String(u).slice(0, 120)).join(' | ');
+          + sourceReply.seen.slice(0, 3).map((u) => String(u).slice(0, 120)).join(' | ');
       }
 
       // Сначала файл из get-file-info: он точно того кодека, для которого выдан ключ
@@ -422,6 +422,14 @@
         const head = Array.from(bytes.slice(0, 12))
           .map((b) => b.toString(16).padStart(2, '0')).join(' ');
         note += ` · ${(fetched && fetched.contentType) || 'тип?'} · начало ${head}`;
+        const hs = fetched && fetched.headers;
+        if (hs) {
+          const keys = Object.keys(hs).filter((key) => /key|crypt|sign/i.test(key));
+          if (keys.length) {
+            note += ' · заголовки: '
+              + keys.map((key) => `${key}=${hs[key]}`).join(', ').slice(0, 200);
+          }
+        }
       }
       if (bytes && bytes.length && source && source.key) {
         try {
