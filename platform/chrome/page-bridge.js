@@ -268,6 +268,14 @@
         }
         : null,
       errors: mseRecords.map((r) => r.collectError).filter(Boolean).slice(0, 3),
+      // Данные о файле из get-file-info: url и ключ AES-CTR для encraw
+      audio: {
+        endpoint: audioSourceEndpoint,
+        trackId: audioSourceTrackId,
+        count: audioSources.length,
+        hasKey: audioSources.some((e) => e.key),
+        source: audioSources[0] || null,
+      },
     };
   }
 

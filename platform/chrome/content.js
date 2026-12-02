@@ -347,13 +347,15 @@
     // (AES-128-CTR с нулевым счётчиком), а ключ приходит в ответе get-file-info —
     // его перехватывает page-bridge.
     if (state.src) {
-      const sourceReply = await askPage('audio-source');
+      const sourceReply = state.audio || await askPage('audio-source');
       const source = sourceReply && sourceReply.source;
       let note = '';
       if (sourceReply) {
         note = sourceReply.count
           ? `${sourceReply.endpoint}: вариантов ${sourceReply.count}, ключ ${sourceReply.hasKey ? 'есть' : 'нет'}`
           : `${sourceReply.endpoint || 'источник'}: данных нет`;
+      } else {
+        note = 'страница не ответила на запрос источника';
       }
 
       // Сначала файл из get-file-info: он точно того кодека, для которого выдан ключ
@@ -380,6 +382,23 @@
         } else {
           note += ', файл источника не скачался';
         }
+      }
+
+      // Ключа нет — возможно, поток отдаётся как raw (без шифрования): проверяем
+      if (source && !source.key) {
+        const rawFetched = await askPage('fetch-audio', { url: source.url }, 120000);
+        const rawBytes = rawFetched && rawFetched.bytes;
+        if (rawBytes && rawBytes.length && !looksEncrypted(rawBytes)) {
+          return {
+            ok: true,
+            mode: 'direct',
+            bytesBase64: bytesToBase64(rawBytes),
+            bytesLength: rawBytes.length,
+            info: `поток ${source.codec || kind} (${source.transport || 'raw'}): `
+              + `${(rawBytes.length / 1048576).toFixed(2)} МБ без шифрования`,
+          };
+        }
+        if (rawBytes && rawBytes.length) note += ', поток без ключа тоже зашифрован';
       }
 
       // Или тот же поток, что играет плеер
