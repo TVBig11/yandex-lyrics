@@ -289,47 +289,13 @@
     return 'другой';
   }
 
-  // Из ответа download-info выбираем mp3 (самый высокий битрейт)
-  function pickMp3(json) {
-    const list = Array.isArray(json) ? json
-      : (json && (json.result || json.variants || json.downloadInfo)) || null;
-    if (!Array.isArray(list)) return null;
-    const mp3 = list.filter((v) => v && String(v.codec || '').toLowerCase() === 'mp3');
-    mp3.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
-    const best = mp3[0];
-    if (!best) return null;
-    return best.directLink || best.downloadUrl || best.url || best.downloadInfoUrl || null;
-  }
-
-  // Ссылка из download-info ведёт на XML с подписью (host/path/ts/s) — собираем из него адрес
-  async function resolveFileUrl(link) {
-    if (!link) return null;
-    const reply = await askPage('fetch-text', { url: link }, 20000);
-    const xml = reply && reply.text;
-    if (!xml) return null;
-    const get = (tag) => {
-      const m = xml.match(new RegExp('<' + tag + '>([^<]*)</' + tag + '>'));
-      return m ? m[1] : null;
-    };
-    const host = get('host');
-    const path = get('path');
-    const ts = get('ts');
-    const s = get('s');
-    if (!host || !path || !ts || !s) return null;
-    return `https://${host}/get-mp3/${s}/${ts}${path}`;
-  }
-
   // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
-  async function collectForTimings(collectMsg) {
-    // Заставляем плеер перейти на MediaSource: сообщаем, что прямой MP4/AAC не поддерживается
-    postCommand('force-mse');
-    await sleep(300);
+  async function collectForTimings() {
     const reply = await askPage('collect-state');
     const state = reply && reply.state;
     if (!state) return { ok: false, error: 'плеер ещё не запускал трек' };
     postCommand('pause');
     const kind = streamKind(state.src);
-    const trackId = collectMsg && collectMsg.trackId;
     const hasSegments = Boolean(state.coverage && state.coverage.count > 0);
     const mseAttempt = state.mode === 'MediaSource' || hasSegments;
 
@@ -366,82 +332,12 @@
           info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
         };
       }
-      // Пришёл шифр: сначала пробуем mp3-вариант — он у Яндекса не зашифрован
-      let mp3Note = '';
-      if (trackId) {
-        const info = await askPage('download-info', { trackId }, 20000);
-        mp3Note = `dl-info: ${info ? info.status : '—'}`;
-        if (info && info.snippet) mp3Note += ' [' + info.snippet.slice(0, 240) + ']';
-        const link = pickMp3(info && info.json);
-        if (link) {
-          const fileUrl = await resolveFileUrl(link);
-          if (fileUrl) {
-            const mp3Reply = await askPage('fetch-audio', { url: fileUrl }, 120000);
-            const mp3Bytes = mp3Reply && mp3Reply.bytes;
-            if (mp3Bytes && mp3Bytes.length) {
-              const head = Array.from(mp3Bytes.slice(0, 8))
-                .map((b) => b.toString(16).padStart(2, '0')).join(' ');
-              return {
-                ok: true,
-                mode: 'direct',
-                bytesBase64: bytesToBase64(mp3Bytes),
-                bytesLength: mp3Bytes.length,
-                info: `mp3 с сервера: ${(mp3Bytes.length / 1048576).toFixed(2)} МБ, начало ${head}`,
-              };
-            }
-            mp3Note = 'mp3 не скачался; url: ' + String(fileUrl).slice(0, 160)
-              + (mp3Reply
-                ? ` (ответ ${mp3Reply.status || '—'}` + (mp3Reply.error ? ', ' + mp3Reply.error : '') + ')'
-                : ' (вкладка не ответила)');
-          } else {
-            // Не удалось собрать адрес файла: покажем ссылку и что вернул запрос по ней
-            const xmlReply = await askPage('fetch-text', { url: link }, 20000);
-            mp3Note = 'не удалось собрать ссылку; url: ' + String(link).slice(0, 140);
-            if (xmlReply) {
-              mp3Note += ` (ответ ${xmlReply.status || '—'}` + (xmlReply.error ? ', ' + xmlReply.error : '')
-                + (xmlReply.text ? ', текст: ' + xmlReply.text.slice(0, 140) : ', пусто') + ')';
-            } else {
-              mp3Note += ' (вкладка не ответила)';
-            }
-          }
-        } else {
-          mp3Note += ', mp3-варианта нет';
-        }
-      } else {
-        mp3Note = 'неизвестен id трека';
-      }
-
-      // Дальше — попытка перевести плеер в MediaSource
-      let switched = null;
-      for (const target of [0, Math.round((state.duration || 0) / 2)]) {
-        postCommand('seek', { time: target });
-        postCommand('play');
-        await sleep(2500);
-        postCommand('pause');
-        const again = await askPage('collect-state');
-        if (again && again.state && again.state.mode === 'MediaSource') {
-          switched = again.state;
-          break;
-        }
-      }
-      if (switched) {
-        postCommand('pause');
-        await sleep(300);
-        const collected = await collectTrack();
-        if (collected.ok) {
-          return {
-            ok: true,
-            mode: 'MediaSource',
-            bytesBase64: bytesToBase64(collected.bytes),
-            bytesLength: collected.bytes.length,
-            info: 'плеер перешёл на MediaSource',
-          };
-        }
-      }
+      // Пришёл шифр: вне плеера мы его не расшифруем (в MV3 нет filterResponseData,
+      // а подписанные ссылки на mp3 тоже отдают зашифрованный поток)
       return {
         ok: false,
         error: `плеер отдаёт этот трек зашифрованным (режим «прямой файл», поток ${kind}), `
-          + `перевести его в MediaSource не получилось, ${mp3Note} — тайминги для него недоступны`,
+          + 'расшифровать его вне плеера мы не умеем — тайминги для него недоступны',
       };
     }
     return { ok: false, error: 'не удалось определить источник звука' };

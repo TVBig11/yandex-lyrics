@@ -177,43 +177,6 @@
     });
   }
 
-  // Плеер выбирает «прямой файл», если браузер умеет играть его сам. Заставляем его
-  // перейти на MediaSource: сообщаем, что MP4/AAC напрямую не поддерживается. Обычный mp3
-  // не трогаем — запасной вариант воспроизведения остаётся.
-  function forceMediaSourceMode() {
-    if (window.__ylMseForced) return;
-    window.__ylMseForced = true;
-    try {
-      const originalCanPlayType = HTMLMediaElement.prototype.canPlayType;
-      HTMLMediaElement.prototype.canPlayType = function (type) {
-        const t = String(type || '').toLowerCase();
-        if (t.includes('audio/mp4') || t.includes('audio/aac') || t.includes('audio/x-m4a')) return '';
-        return originalCanPlayType.apply(this, arguments);
-      };
-    } catch {
-      // страница может запретить — тогда останется прежний режим
-    }
-    try {
-      const originalDecodingInfo = navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo;
-      if (originalDecodingInfo) {
-        navigator.mediaCapabilities.decodingInfo = function (configuration) {
-          const contentType = String((configuration && configuration.audio && configuration.audio.contentType) || '').toLowerCase();
-          return originalDecodingInfo.apply(this, arguments).then((result) => {
-            if (contentType.includes('audio/mp4') || contentType.includes('audio/aac') || contentType.includes('audio/x-m4a')) {
-              return { ...result, supported: false };
-            }
-            return result;
-          });
-        };
-      }
-    } catch {
-      // не критично
-    }
-  }
-
-  // Сразу, до скриптов плеера: чтобы выбор источника уже шёл через MediaSource
-  forceMediaSourceMode();
-
   // --- Сбор звука: те же данные, что плеер отдаёт в MediaSource ---
   // В Firefox это делается хуками через wrappedJSObject, здесь — обычным переопределением
   // прототипов в мире страницы. Сегменты разбирает mp4.js (загружается перед этим скриптом).
@@ -532,7 +495,6 @@
     const data = event.data;
     if (!data || data.source !== EXT || data.kind !== 'command') return;
     if (data.command === 'hold') startHold();
-    else if (data.command === 'force-mse') forceMediaSourceMode();
     else if (data.command === 'release') resumePlayback();
     else if (data.command === 'position') postState();
     else if (data.command === 'pause') pausePlayback();
@@ -565,45 +527,6 @@
           });
         } catch (e) {
           post({ kind: 'audio-bytes', id: data.id, error: String((e && e.message) || e) });
-        }
-      })();
-    } else if (data.command === 'fetch-text') {
-      // Текстовый ответ (например, XML с подписью ссылки на файл)
-      (async () => {
-        try {
-          const isMds = /(^|\.)mds\.yandex\.net$/.test((() => {
-            try { return new URL(data.url).hostname; } catch { return ''; }
-          })());
-          const res = await fetch(data.url, { credentials: isMds ? 'omit' : 'include' });
-          const text = await res.text();
-          post({ kind: 'text-response', id: data.id, status: res.status, text: text.slice(0, 2000) });
-        } catch (e) {
-          post({ kind: 'text-response', id: data.id, error: String((e && e.message) || e) });
-        }
-      })();
-    } else if (data.command === 'download-info') {
-      // Список вариантов потока для трека: у Яндекса есть и mp3, и aac, и flac
-      (async () => {
-        try {
-          const url = 'https://api.music.yandex.ru/tracks/'
-            + encodeURIComponent(data.trackId) + '/download-info';
-          const res = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
-          const text = await res.text();
-          let json = null;
-          try {
-            json = JSON.parse(text);
-          } catch {
-            // не JSON — покажем начало ответа в диагностике
-          }
-          post({
-            kind: 'download-info',
-            id: data.id,
-            status: res.status,
-            json,
-            snippet: text.slice(0, 400),
-          });
-        } catch (e) {
-          post({ kind: 'download-info', id: data.id, error: String((e && e.message) || e) });
         }
       })();
     }
