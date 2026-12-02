@@ -283,15 +283,21 @@
         }
         : null,
       errors: mseRecords.map((r) => r.collectError).filter(Boolean).slice(0, 3),
-      // Данные о файле из get-file-info: url и ключ AES-CTR для encraw
-      audio: {
-        endpoint: audioSourceEndpoint,
-        trackId: audioSourceTrackId,
-        count: audioSources.length,
-        hasKey: audioSources.some((e) => e.key),
-        source: audioSources[0] || null,
-        seen: recentAudioUrls(),
-      },
+      // Данные о файле из get-file-info: url и ключ AES-CTR для encraw.
+      // Берём источник именно текущего трека: плеер запрашивает файлы заранее.
+      audio: (() => {
+        const currentId = currentTrackId();
+        const byCurrent = currentId ? (sourcesByTrack.get(currentId) || []) : audioSources;
+        return {
+          endpoint: audioSourceEndpoint,
+          trackId: audioSourceTrackId,
+          currentTrackId: currentId,
+          count: byCurrent.length,
+          hasKey: byCurrent.some((e) => e.key),
+          source: byCurrent[0] || null,
+          seen: recentAudioUrls(),
+        };
+      })(),
     };
   }
 
@@ -418,7 +424,10 @@
 
   function handleJson(url, data) {
     const tracks = collectTracks(data);
-    if (tracks.length) post({ kind: 'ym-tracks', tracks });
+    if (tracks.length) {
+      rememberTracks(tracks);
+      post({ kind: 'ym-tracks', tracks });
+    }
   }
 
   // Данные о файле трека (url + ключ AES-CTR для encraw). По ним можно скачать
@@ -426,8 +435,42 @@
   let audioSources = [];
   let audioSourceEndpoint = '';
   let audioSourceTrackId = '';
+  // Источники по id трека: плеер любит запрашивать файл заранее, для другого трека
+  const sourcesByTrack = new Map();
+  // Треки из ответов API — по ним определяем id играющего сейчас
+  const knownTracks = new Map();
   // Адреса потоков, которые удалось увидеть в ответах API — для диагностики
   let seenAudioUrls = [];
+
+  // Запоминаем треки из ответов API, чтобы найти id текущего по mediaSession
+  function rememberTracks(tracks) {
+    for (const track of tracks) {
+      if (!track || !track.id) continue;
+      knownTracks.set(String(track.id), track);
+    }
+    if (knownTracks.size > 1000) {
+      const keys = [...knownTracks.keys()].slice(0, 200);
+      for (const key of keys) knownTracks.delete(key);
+    }
+  }
+
+  // id трека, который играет сейчас: сопоставляем название и исполнителя
+  function currentTrackId() {
+    const md = navigator.mediaSession && navigator.mediaSession.metadata;
+    if (!md || !md.title) return null;
+    const title = String(md.title).toLowerCase().replace(/ё/g, 'е').trim();
+    const artist = String(md.artist || '').split(',')[0].toLowerCase().replace(/ё/g, 'е').trim();
+    let found = null;
+    for (const track of knownTracks.values()) {
+      if (String(track.title || '').toLowerCase().replace(/ё/g, 'е').trim() !== title) continue;
+      if (artist) {
+        const trackArtist = String(track.artist || '').split(',')[0].toLowerCase().replace(/ё/g, 'е').trim();
+        if (trackArtist && trackArtist !== artist) continue;
+      }
+      found = String(track.id);
+    }
+    return found;
+  }
 
   // Строки-адреса аудио в любом JSON от плеера
   function findAudioUrls(root) {
@@ -488,12 +531,15 @@
     // Сначала варианты с ключом, затем более простые кодеки: mp3/aac декодируются точно
     const rank = (e) => (e.codec === 'mp3' ? 0 : e.codec.includes('aac') ? 1 : e.codec.includes('flac') ? 2 : 3);
     entries.sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0) || rank(a) - rank(b));
-    if (entries.length) audioSources = entries;
     audioSourceEndpoint = url.includes('get-file-info') ? 'get-file-info'
       : url.includes('file-info') ? 'file-info' : 'download-info';
     const trackMatch = url.match(/[?&]trackId=([^&]+)/)
       || url.match(/\/tracks\/([^/?#]+)\/download-info/);
     audioSourceTrackId = trackMatch ? decodeURIComponent(trackMatch[1]) : '';
+    if (entries.length) {
+      audioSources = entries;
+      if (audioSourceTrackId) sourcesByTrack.set(audioSourceTrackId, entries);
+    }
     post({
       kind: 'audio-sources',
       endpoint: audioSourceEndpoint,

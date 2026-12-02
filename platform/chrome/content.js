@@ -351,9 +351,10 @@
       const source = sourceReply && sourceReply.source;
       let note = '';
       if (sourceReply) {
+        const trackNote = sourceReply.currentTrackId ? `, трек ${sourceReply.currentTrackId}` : ', трек ?';
         note = sourceReply.count
-          ? `${sourceReply.endpoint}: вариантов ${sourceReply.count}, ключ ${sourceReply.hasKey ? 'есть' : 'нет'}`
-          : `${sourceReply.endpoint || 'источник'}: данных нет`;
+          ? `${sourceReply.endpoint}: вариантов ${sourceReply.count}, ключ ${sourceReply.hasKey ? 'есть' : 'нет'}${trackNote}`
+          : `${sourceReply.endpoint || 'источник'}: данных нет${trackNote}`;
       } else {
         note = 'страница не ответила на запрос источника';
       }
