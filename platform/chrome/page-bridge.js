@@ -397,6 +397,65 @@
     if (tracks.length) post({ kind: 'ym-tracks', tracks });
   }
 
+  // Данные о файле трека (url + ключ AES-CTR для encraw). По ним можно скачать
+  // и расшифровать поток самим, даже если плеер играет его «прямым файлом».
+  let audioSources = [];
+  let audioSourceEndpoint = '';
+  let audioSourceTrackId = '';
+
+  // Обход JSON в поисках объектов с адресом файла и признаками потока
+  function collectFileEntries(root) {
+    const found = [];
+    const stack = [root];
+    let budget = 200000;
+    while (stack.length && budget-- > 0) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      if (Array.isArray(node)) {
+        for (const value of node) stack.push(value);
+        continue;
+      }
+      const urls = Array.isArray(node.urls)
+        ? node.urls.filter((u) => typeof u === 'string')
+        : (typeof node.url === 'string' ? [node.url] : []);
+      if (urls.length && (node.key || node.transport || node.codec)) {
+        found.push({
+          url: urls[0],
+          key: node.key ? String(node.key) : null,
+          codec: node.codec ? String(node.codec) : '',
+          transport: node.transport ? String(node.transport) : '',
+          bitrate: Number(node.bitrate) || 0,
+          quality: node.quality ? String(node.quality) : '',
+        });
+      }
+      for (const key in node) {
+        const value = node[key];
+        if (value && typeof value === 'object') stack.push(value);
+      }
+    }
+    return found;
+  }
+
+  function handleFileInfo(url, data) {
+    const entries = collectFileEntries(data);
+    // Сначала варианты с ключом, затем более простые кодеки: mp3/aac декодируются точно
+    const rank = (e) => (e.codec === 'mp3' ? 0 : e.codec.includes('aac') ? 1 : e.codec.includes('flac') ? 2 : 3);
+    entries.sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0) || rank(a) - rank(b));
+    if (entries.length) audioSources = entries;
+    audioSourceEndpoint = url.includes('/get-file-info') ? 'get-file-info' : 'download-info';
+    const trackMatch = url.match(/[?&]trackId=([^&]+)/)
+      || url.match(/\/tracks\/([^/?#]+)\/download-info/);
+    audioSourceTrackId = trackMatch ? decodeURIComponent(trackMatch[1]) : '';
+    post({
+      kind: 'audio-sources',
+      endpoint: audioSourceEndpoint,
+      trackId: audioSourceTrackId,
+      count: entries.length,
+      hasKey: entries.some((e) => e.key),
+      codecs: entries.map((e) => e.codec).filter(Boolean).slice(0, 4),
+    });
+  }
+
   function handleLyricsApi(trackId, data) {
     const result = (data && (data.result || data)) || {};
     if (result.downloadUrl) {
@@ -432,6 +491,11 @@
     if (lyricsMatch) {
       post({ kind: 'ym-request', trackId: lyricsMatch[1] });
       handleLyricsApi(lyricsMatch[1], data);
+      return;
+    }
+    // Данные о файле: отсюда возьмём ключ расшифровки encraw
+    if (url.includes('/get-file-info') || /\/tracks\/[^/?#]+\/download-info/.test(url)) {
+      handleFileInfo(url, data);
       return;
     }
     handleJson(url, data);
@@ -476,6 +540,8 @@
           try {
             if (this.responseType === '' || this.responseType === 'text') {
               handleText(url, this.responseText);
+            } else if (this.responseType === 'json' && this.response) {
+              handleText(url, JSON.stringify(this.response));
             }
           } catch {
             // ответ без текста — пропускаем
@@ -505,17 +571,28 @@
     } else if (data.command === 'collect-bytes') {
       // Байты передаём как есть: postMessage копирует типизированный массив
       post({ kind: 'collect-bytes', id: data.id, bytes: collectBytes(data.fromId || 0) });
+    } else if (data.command === 'audio-source') {
+      post({
+        kind: 'audio-source',
+        id: data.id,
+        endpoint: audioSourceEndpoint,
+        trackId: audioSourceTrackId,
+        count: audioSources.length,
+        source: audioSources[0] || null,
+      });
     } else if (data.command === 'fetch-audio') {
       // Просим страницу скачать файл сама: её запрос проходит через service worker плеера,
       // который отдаёт уже расшифрованный звук
       (async () => {
         try {
-          // Для CDN (mds.yandex.net) куки не нужны — подпись уже в адресе, а с include
-          // запрос падает на CORS
-          const isMds = /(^|\.)mds\.yandex\.net$/.test((() => {
+          // Для CDN (mds.yandex.net и подобные) куки не нужны — подпись уже в адресе,
+          // а с include запрос падает на CORS. Куки оставляем только своим API и сайту.
+          const host = (() => {
             try { return new URL(data.url).hostname; } catch { return ''; }
-          })());
-          const res = await fetch(data.url, { credentials: isMds ? 'omit' : 'include' });
+          })();
+          const isOwn = /(^|\.)music\.yandex\.(ru|com|by|kz|uz)$/.test(host)
+            || /(^|\.)api\.music\.yandex\.(ru|com|by|kz|uz|net)$/.test(host);
+          const res = await fetch(data.url, { credentials: isOwn ? 'include' : 'omit' });
           const buffer = await res.arrayBuffer();
           post({
             kind: 'audio-bytes',

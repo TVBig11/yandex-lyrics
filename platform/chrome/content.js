@@ -270,6 +270,30 @@
     }
   }
 
+  // Ключ расшифровки в hex → байты
+  function hexToBytes(hex) {
+    const clean = String(hex || '').trim();
+    if (!/^[0-9a-fA-F]+$/.test(clean) || clean.length % 2) return null;
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  // Поток encraw у Яндекса — AES-CTR с нулевым счётчиком; ключ приходит в get-file-info
+  async function decryptEncraw(bytes, hexKey) {
+    const keyBytes = hexToBytes(hexKey);
+    if (!keyBytes || ![16, 24, 32].includes(keyBytes.length)) {
+      throw new Error('ключ неверной длины');
+    }
+    const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-CTR', false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-CTR', counter: new Uint8Array(16), length: 128 },
+      key,
+      bytes,
+    );
+    return new Uint8Array(plain);
+  }
+
   // Похоже ли, что пришли не звук, а шифр: у MP4 в начале ftyp/moov/mdat, у ADTS — синхробайт
   function looksEncrypted(bytes) {
     if (!bytes || bytes.length < 12) return true;
@@ -319,8 +343,46 @@
       }
     }
 
-    // Прямой файл: просим страницу скачать его сама — так файл идёт через её запросы
+    // Прямой файл: пробуем скачать и расшифровать сами. Яндекс отдаёт encraw-поток
+    // (AES-128-CTR с нулевым счётчиком), а ключ приходит в ответе get-file-info —
+    // его перехватывает page-bridge.
     if (state.src) {
+      const sourceReply = await askPage('audio-source');
+      const source = sourceReply && sourceReply.source;
+      let note = '';
+      if (sourceReply) {
+        note = sourceReply.count
+          ? `${sourceReply.endpoint}: вариантов ${sourceReply.count}, ключ ${sourceReply.hasKey ? 'есть' : 'нет'}`
+          : `${sourceReply.endpoint || 'источник'}: данных нет`;
+      }
+
+      // Сначала файл из get-file-info: он точно того кодека, для которого выдан ключ
+      if (source && source.key) {
+        const srcFetched = await askPage('fetch-audio', { url: source.url }, 120000);
+        const encrypted = srcFetched && srcFetched.bytes;
+        if (encrypted && encrypted.length) {
+          try {
+            const plain = await decryptEncraw(encrypted, source.key);
+            if (!looksEncrypted(plain)) {
+              return {
+                ok: true,
+                mode: 'direct',
+                bytesBase64: bytesToBase64(plain),
+                bytesLength: plain.length,
+                info: `поток ${source.codec || kind} расшифрован ключом `
+                  + `(${(plain.length / 1048576).toFixed(2)} МБ)`,
+              };
+            }
+            note += ', после расшифровки не звук';
+          } catch (e) {
+            note += ', расшифровка: ' + String((e && e.message) || e);
+          }
+        } else {
+          note += ', файл источника не скачался';
+        }
+      }
+
+      // Или тот же поток, что играет плеер
       const fetched = await askPage('fetch-audio', { url: state.src }, 120000);
       const bytes = fetched && fetched.bytes;
       if (bytes && bytes.length && !looksEncrypted(bytes)) {
@@ -332,12 +394,29 @@
           info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
         };
       }
-      // Пришёл шифр: вне плеера мы его не расшифруем (в MV3 нет filterResponseData,
-      // а подписанные ссылки на mp3 тоже отдают зашифрованный поток)
+      if (bytes && bytes.length && source && source.key) {
+        try {
+          const plain = await decryptEncraw(bytes, source.key);
+          if (!looksEncrypted(plain)) {
+            return {
+              ok: true,
+              mode: 'direct',
+              bytesBase64: bytesToBase64(plain),
+              bytesLength: plain.length,
+              info: `поток ${kind} расшифрован ключом (${(plain.length / 1048576).toFixed(2)} МБ)`,
+            };
+          }
+          note += ', тот же поток расшифровать не удалось';
+        } catch (e) {
+          note += ', тот же поток: ' + String((e && e.message) || e);
+        }
+      }
       return {
         ok: false,
         error: `плеер отдаёт этот трек зашифрованным (режим «прямой файл», поток ${kind}), `
-          + 'расшифровать его вне плеера мы не умеем — тайминги для него недоступны',
+          + 'расшифровать его не получилось'
+          + (note ? ` (${note})` : '')
+          + ' — тайминги для него недоступны',
       };
     }
     return { ok: false, error: 'не удалось определить источник звука' };
