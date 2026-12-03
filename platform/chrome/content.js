@@ -394,6 +394,50 @@
         }
       }
 
+      // Свой запрос get-file-info: не зависит от того, ходил ли плеер в API
+      if ((!source || !source.key) && sourceReply && sourceReply.currentTrackId) {
+        const self = await askPage('file-info-self', { trackId: sourceReply.currentTrackId }, 20000);
+        if (self && self.info && self.info.url) {
+          const selfFetched = await askPage('fetch-audio', { url: self.info.url }, 120000);
+          const selfBytes = selfFetched && selfFetched.bytes;
+          if (selfBytes && selfBytes.length) {
+            if (!looksEncrypted(selfBytes)) {
+              return {
+                ok: true,
+                mode: 'self',
+                bytesBase64: bytesToBase64(selfBytes),
+                bytesLength: selfBytes.length,
+                info: `свой get-file-info: ${self.info.codec || '?'} raw, `
+                  + `${(selfBytes.length / 1048576).toFixed(2)} МБ`,
+              };
+            }
+            if (self.info.key) {
+              try {
+                const plain = await decryptEncraw(selfBytes, self.info.key);
+                if (!looksEncrypted(plain)) {
+                  return {
+                    ok: true,
+                    mode: 'self',
+                    bytesBase64: bytesToBase64(plain),
+                    bytesLength: plain.length,
+                    info: `свой get-file-info: ${self.info.codec || '?'} расшифрован ключом`,
+                  };
+                }
+              } catch {
+                // попробуем другие пути
+              }
+            }
+            note += ` · свой get-file-info: ${self.info.codec || '?'}, `
+              + `${self.info.transport || '?'}, файл зашифрован`;
+          } else {
+            note += ' · свой get-file-info: файл не скачался';
+          }
+        } else {
+          note += ' · свой get-file-info: '
+            + (self ? (self.status || self.error || 'нет данных') : 'нет ответа');
+        }
+      }
+
       // Старый API: посмотреть, есть ли для трека ключ в download-info
       if ((!source || !source.key) && sourceReply && sourceReply.currentTrackId) {
         const info = await askPage('download-info', { trackId: sourceReply.currentTrackId }, 20000);

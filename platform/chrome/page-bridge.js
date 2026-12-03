@@ -565,6 +565,74 @@
     });
   }
 
+  // Свой запрос get-file-info: подпись HMAC-SHA256 и cookies страницы.
+  // Так не зависим от того, запрашивал ли плеер файл — он кэширует ответы.
+  const FILE_INFO_SIGN_KEY = '7tvSmFbyf5hJnIHhCimDDD';
+  const FILE_INFO_CLIENT = 'YandexMusicWebNext/1.0.0';
+
+  function apiDomain() {
+    const m = location.host.match(/music\.yandex\.([a-z]+)/i);
+    return m && m[1] ? `api.music.yandex.${m[1]}` : 'api.music.yandex.ru';
+  }
+
+  async function fileInfoSign(message) {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      'raw', enc.encode(FILE_INFO_SIGN_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+    );
+    const buffer = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+    return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/=+$/, '');
+  }
+
+  // transport=raw — незашифрованный поток, ключ не нужен
+  async function fetchRawFileInfo(trackId) {
+    const ts = Math.floor(Date.now() / 1000);
+    const quality = 'hq';
+    const codecs = ['mp3'];
+    const transport = 'raw';
+    const sign = await fileInfoSign(`${ts}${trackId}${quality}${codecs.join('')}${transport}`);
+    const url = `https://${apiDomain()}/get-file-info?ts=${ts}`
+      + `&trackId=${encodeURIComponent(trackId)}&quality=${quality}`
+      + `&codecs=${encodeURIComponent(codecs.join(','))}&transports=${transport}`
+      + `&sign=${encodeURIComponent(sign)}`;
+    const res = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        accept: 'application/json',
+        'X-Yandex-Music-Client': FILE_INFO_CLIENT,
+        'X-Yandex-Music-Without-Invocation-Info': '1',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // сервер вернул не JSON
+    }
+    const root = json && (json.result || json);
+    const info = root && root.downloadInfo;
+    let fileUrl = info && info.url ? String(info.url) : null;
+    if (fileUrl) {
+      try {
+        fileUrl = decodeURIComponent(fileUrl);
+      } catch {
+        // оставим как есть
+      }
+    }
+    return {
+      status: res.status,
+      info: info ? {
+        url: fileUrl,
+        codec: info.codec || '',
+        transport: info.transport || '',
+        key: info.key || null,
+      } : null,
+      snippet: text.slice(0, 300),
+    };
+  }
+
   function handleLyricsApi(trackId, data) {
     const result = (data && (data.result || data)) || {};
     if (result.downloadUrl) {
@@ -695,6 +763,14 @@
         count: audioSources.length,
         source: audioSources[0] || null,
       });
+    } else if (data.command === 'file-info-self') {
+      (async () => {
+        try {
+          post({ kind: 'file-info-self', id: data.id, ...(await fetchRawFileInfo(data.trackId)) });
+        } catch (e) {
+          post({ kind: 'file-info-self', id: data.id, error: String((e && e.message) || e) });
+        }
+      })();
     } else if (data.command === 'download-info') {
       // Старый API: список вариантов файла для трека (может пригодиться, когда get-file-info нет)
       (async () => {
