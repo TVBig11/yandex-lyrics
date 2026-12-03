@@ -313,6 +313,17 @@
     return 'другой';
   }
 
+  // Ненадолго запускаем трек с начала: плеер может заново запросить файл у API
+  async function retrySource() {
+    postCommand('seek', { time: 0 });
+    postCommand('play');
+    await sleep(1500);
+    postCommand('pause');
+    await sleep(300);
+    const again = await askPage('collect-state');
+    return again && again.state ? again.state.audio : null;
+  }
+
   // Сбор звука по кнопке «Тайминги»: пауза, в начало, затем весь трек
   async function collectForTimings() {
     const reply = await askPage('collect-state');
@@ -347,8 +358,8 @@
     // (AES-128-CTR с нулевым счётчиком), а ключ приходит в ответе get-file-info —
     // его перехватывает page-bridge.
     if (state.src) {
-      const sourceReply = state.audio || await askPage('audio-source');
-      const source = sourceReply && sourceReply.source;
+      let sourceReply = state.audio || await askPage('audio-source');
+      let source = sourceReply && sourceReply.source;
       let note = '';
       if (sourceReply) {
         const trackNote = sourceReply.currentTrackId ? `, трек ${sourceReply.currentTrackId}` : ', трек ?';
@@ -362,6 +373,33 @@
       if (sourceReply && sourceReply.seen && sourceReply.seen.length) {
         note += ' · запросы: '
           + sourceReply.seen.slice(0, 3).map((u) => String(u).slice(0, 120)).join(' | ');
+      }
+
+      // Ключа нет — пробуем заставить плеер заново сходить за файлом: короткий
+      // запуск с начала иногда вызывает новый запрос get-file-info
+      if (!source || !source.key) {
+        const retried = await retrySource();
+        if (retried && retried.source && retried.source.key) {
+          sourceReply = retried;
+          source = retried.source;
+          note = `после перезапуска: ${retried.endpoint}, ключ есть`
+            + (retried.currentTrackId ? `, трек ${retried.currentTrackId}` : '');
+        } else {
+          note += ' · перезапуск не помог';
+        }
+      }
+
+      // Старый API: посмотреть, есть ли для трека ключ в download-info
+      if ((!source || !source.key) && sourceReply && sourceReply.currentTrackId) {
+        const info = await askPage('download-info', { trackId: sourceReply.currentTrackId }, 20000);
+        const list = info && info.json && Array.isArray(info.json.result) ? info.json.result : null;
+        if (list) {
+          const withKey = list.filter((v) => v && v.key);
+          note += ` · download-info: вариантов ${list.length}, ключ ${withKey.length ? 'есть' : 'нет'}`;
+        } else {
+          note += ' · download-info: '
+            + (info ? (info.status || info.error || 'пусто') : 'нет ответа');
+        }
       }
 
       // Сначала файл из get-file-info: он точно того кодека, для которого выдан ключ

@@ -246,6 +246,7 @@
     const fromTiming = [];
     try {
       for (const entry of performance.getEntriesByType('resource')) {
+        if (/log\.strm/.test(entry.name)) continue;
         if (/file-info|download-info|music-v2\/(crypt|raw)|\/get-mp3\/|ysign|strm\.yandex/.test(entry.name)) {
           fromTiming.push(String(entry.name).slice(0, 180));
         }
@@ -680,6 +681,25 @@
         count: audioSources.length,
         source: audioSources[0] || null,
       });
+    } else if (data.command === 'download-info') {
+      // Старый API: список вариантов файла для трека (может пригодиться, когда get-file-info нет)
+      (async () => {
+        try {
+          const url = 'https://api.music.yandex.net/tracks/'
+            + encodeURIComponent(data.trackId) + '/download-info';
+          const res = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
+          const text = await res.text();
+          let json = null;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            // не JSON — покажем начало ответа в диагностике
+          }
+          post({ kind: 'download-info', id: data.id, status: res.status, json, text: text.slice(0, 400) });
+        } catch (e) {
+          post({ kind: 'download-info', id: data.id, error: String((e && e.message) || e) });
+        }
+      })();
     } else if (data.command === 'fetch-audio') {
       // Просим страницу скачать файл сама: её запрос проходит через service worker плеера,
       // который отдаёт уже расшифрованный звук
