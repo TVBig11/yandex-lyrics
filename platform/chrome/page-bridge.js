@@ -257,6 +257,19 @@
     return [...new Set([...seenAudioUrls, ...fromTiming])].slice(-6);
   }
 
+  // Полные адреса raw-потоков: их можно скачать без ключа
+  function recentRawUrls() {
+    const found = [];
+    try {
+      for (const entry of performance.getEntriesByType('resource')) {
+        if (/music-v2\/raw\//.test(entry.name)) found.push(String(entry.name));
+      }
+    } catch {
+      // performance может быть недоступен
+    }
+    return [...new Set(found)].slice(-3);
+  }
+
   function collectState(fromId = 0) {
     const media = currentMedia();
     const coverage = collectCoverage(fromId);
@@ -296,6 +309,7 @@
           count: byCurrent.length,
           hasKey: byCurrent.some((e) => e.key),
           source: byCurrent[0] || null,
+          raw: recentRawUrls(),
           seen: recentAudioUrls(),
         };
       })(),

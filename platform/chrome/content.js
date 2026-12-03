@@ -375,6 +375,9 @@
         note += ' · запросы: '
           + sourceReply.seen.slice(0, 3).map((u) => String(u).slice(0, 120)).join(' | ');
       }
+      if (sourceReply && sourceReply.raw && sourceReply.raw.length) {
+        note += ` · raw-адресов: ${sourceReply.raw.length}`;
+      }
 
       // Ключа нет — пробуем заставить плеер заново сходить за файлом: короткий
       // запуск с начала иногда вызывает новый запрос get-file-info
@@ -428,6 +431,24 @@
         } else {
           note += ', файл источника не скачался';
         }
+      }
+
+      // Ключа нет, но страница качала raw-поток — пробуем его: он не зашифрован
+      if ((!source || !source.key) && sourceReply && sourceReply.raw && sourceReply.raw.length) {
+        for (const rawUrl of sourceReply.raw.slice(0, 3)) {
+          const rawFetched = await askPage('fetch-audio', { url: rawUrl }, 120000);
+          const rawBytes = rawFetched && rawFetched.bytes;
+          if (rawBytes && rawBytes.length && !looksEncrypted(rawBytes)) {
+            return {
+              ok: true,
+              mode: 'raw',
+              bytesBase64: bytesToBase64(rawBytes),
+              bytesLength: rawBytes.length,
+              info: `raw-поток из запросов страницы (${(rawBytes.length / 1048576).toFixed(2)} МБ)`,
+            };
+          }
+        }
+        note += ' · raw-потоки не подошли';
       }
 
       // Ключа нет — возможно, поток отдаётся как raw (без шифрования): проверяем
