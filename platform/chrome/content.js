@@ -439,13 +439,24 @@
           const rawFetched = await askPage('fetch-audio', { url: rawUrl }, 120000);
           const rawBytes = rawFetched && rawFetched.bytes;
           if (rawBytes && rawBytes.length && !looksEncrypted(rawBytes)) {
-            return {
-              ok: true,
-              mode: 'raw',
-              bytesBase64: bytesToBase64(rawBytes),
-              bytesLength: rawBytes.length,
-              info: `raw-поток из запросов страницы (${(rawBytes.length / 1048576).toFixed(2)} МБ)`,
-            };
+            // Плеер предзагружает соседние треки: сверяем длительность, чтобы не взять чужой
+            try {
+              const decoded = await decodeAudio(rawBytes);
+              const target = state.duration || 0;
+              if (!target || Math.abs(decoded.decodedSeconds - target) <= 5) {
+                return {
+                  ok: true,
+                  mode: 'raw',
+                  bytesBase64: bytesToBase64(rawBytes),
+                  bytesLength: rawBytes.length,
+                  info: `raw-поток из запросов страницы `
+                    + `(${(rawBytes.length / 1048576).toFixed(2)} МБ, ${decoded.decodedSeconds} с)`,
+                };
+              }
+              note += ` · raw ${Math.round(decoded.decodedSeconds)} с ≠ ${target} с`;
+            } catch {
+              note += ' · raw не декодируется';
+            }
           }
         }
         note += ' · raw-потоки не подошли';
