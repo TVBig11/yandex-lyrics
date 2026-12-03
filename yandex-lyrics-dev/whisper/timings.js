@@ -323,6 +323,9 @@ async function makeTimings() {
       device,
       precision: settings.whisperPrecision,
       language: language || null,
+      // Откуда взялся звук: ключ сразу или после перезапуска, режим сбора
+      collect: collected.info || null,
+      mode: collected.mode || null,
       lines: now.lines
         .map((line, i) => ({ n: i + 1, start: roundSeconds(times[i]), end: roundSeconds(ends[i]), text: line.text }))
         .filter((entry) => entry.text),

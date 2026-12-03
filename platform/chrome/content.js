@@ -360,6 +360,7 @@
     if (state.src) {
       let sourceReply = state.audio || await askPage('audio-source');
       let source = sourceReply && sourceReply.source;
+      let origin = 'источник: сразу';
       let note = '';
       if (sourceReply) {
         const trackNote = sourceReply.currentTrackId ? `, трек ${sourceReply.currentTrackId}` : ', трек ?';
@@ -382,6 +383,7 @@
         if (retried && retried.source && retried.source.key) {
           sourceReply = retried;
           source = retried.source;
+          origin = 'источник: после перезапуска';
           note = `после перезапуска: ${retried.endpoint}, ключ есть`
             + (retried.currentTrackId ? `, трек ${retried.currentTrackId}` : '');
         } else {
@@ -415,7 +417,7 @@
                 mode: 'direct',
                 bytesBase64: bytesToBase64(plain),
                 bytesLength: plain.length,
-                info: `поток ${source.codec || kind} расшифрован ключом `
+                info: `${origin}, поток ${source.codec || kind} расшифрован ключом `
                   + `(${(plain.length / 1048576).toFixed(2)} МБ)`,
               };
             }
@@ -438,7 +440,7 @@
             mode: 'direct',
             bytesBase64: bytesToBase64(rawBytes),
             bytesLength: rawBytes.length,
-            info: `поток ${source.codec || kind} (${source.transport || 'raw'}): `
+            info: `${origin}, поток ${source.codec || kind} (${source.transport || 'raw'}): `
               + `${(rawBytes.length / 1048576).toFixed(2)} МБ без шифрования`,
           };
         }
@@ -454,7 +456,7 @@
           mode: 'direct',
           bytesBase64: bytesToBase64(bytes),
           bytesLength: bytes.length,
-          info: `скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
+          info: `${origin}, скачала страница: ${(bytes.length / 1048576).toFixed(2)} МБ, поток ${kind}`,
         };
       }
       if (bytes && bytes.length) {
@@ -479,7 +481,7 @@
               mode: 'direct',
               bytesBase64: bytesToBase64(plain),
               bytesLength: plain.length,
-              info: `поток ${kind} расшифрован ключом (${(plain.length / 1048576).toFixed(2)} МБ)`,
+              info: `${origin}, поток ${kind} расшифрован ключом (${(plain.length / 1048576).toFixed(2)} МБ)`,
             };
           }
           note += ', тот же поток расшифровать не удалось';
