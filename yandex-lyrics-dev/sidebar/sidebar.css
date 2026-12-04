@@ -21,6 +21,26 @@
 
 * { box-sizing: border-box; }
 
+/* Firefox в боковой панели по умолчанию не даёт выделять текст — включаем явно.
+   В Chrome это ничего не меняет. */
+html,
+body,
+.title,
+.artist,
+.album,
+.state,
+.lyrics,
+.lyrics-status,
+.lyrics-source,
+.translation-status,
+.timings-status,
+.position-debug,
+.debug pre,
+.empty {
+  -moz-user-select: text;
+  user-select: text;
+}
+
 body {
   margin: 0;
   padding: 12px;
