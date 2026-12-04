@@ -15,7 +15,7 @@
 1. Бэкап прежней основной сборки: `backup-<версия>` рядом с папками.
 2. `yandex-lyrics-dev\*` → `yandex-lyrics` (перезаписать).
 3. Манифест: `version` — новый номер, `name` и `default_title` — без «(отладка)»,
-   `browser_specific_settings.gecko.id` = `yandex-lyrics@local`.
+   `name` — не длиннее 45 символов, `browser_specific_settings.gecko.id` = `yandex-lyrics@Tvbig11`.
 4. Проверки: `node --check` по всем js, `npx web-ext lint --source-dir yandex-lyrics`.
 5. Сборка: `npx web-ext build --source-dir yandex-lyrics --artifacts-dir dist --overwrite-dest`.
    web-ext называет архив по имени из манифеста (для русского имени получится мусорное имя) —
@@ -32,8 +32,10 @@
 | `vendor-build`, `vendor-build-v3` | черновые папки для сборки `lib/` (transformers.js + ONNX Runtime) и тестов в Node — в этом репозитории их нет, они остались в прежней копии `C:\Disk2\Yandex.Music` |
 | `backup-<версия>` | копии прежних основных сборок |
 | `Как подписать и установить.md` | инструкция по подписи в AMO и установке |
+| `AMO-публикация.md` | тексты карточки AMO, скриншоты, чек-лист публикации |
+| `PRIVACY.md` | политика конфиденциальности для AMO |
 
-Две версии — это два разных дополнения: у них разные id (`yandex-lyrics@local` и
+Две версии — это два разных дополнения: у них разные id (`yandex-lyrics@Tvbig11` и
 `yandex-lyrics-dev@local`) и, значит, разные `storage.local`. Настройки и сохранённые тексты
 между ними не переносятся.
 

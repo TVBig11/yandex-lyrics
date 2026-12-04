@@ -1,11 +1,11 @@
 {
   "manifest_version": 2,
-  "name": "Тексты песен для Яндекс Музыки",
+  "name": "Перевод текстов на русский для Yandex Music",
   "version": "1.2.0",
   "description": "Показывает текст песни, играющей в Яндекс Музыке, с переводом и подсветкой строк в боковой панели Firefox.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "yandex-lyrics@local",
+      "id": "yandex-lyrics@Tvbig11",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [

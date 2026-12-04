@@ -1,8 +1,8 @@
 # Политика конфиденциальности
 
-**Расширение:** «Тексты песен для Яндекс Музыки»  
+**Расширение:** «Перевод текстов на русский для Yandex Music»  
 **Дата вступления в силу:** 5 декабря 2026 г.  
-**Контакт:** [укажите email для связи]
+**Контакт:** tobvlad@gmail.com
 
 Это неофициальное расширение. Оно не связано с Яндексом и не одобрено им.
 
@@ -59,15 +59,15 @@
 
 ## Контакт
 
-По вопросам конфиденциальности: [укажите email или ссылку на страницу поддержки].
+По вопросам конфиденциальности: tobvlad@gmail.com.
 
 ---
 
 # Privacy Policy (English)
 
-**Extension:** “Lyrics for Yandex Music”  
+**Extension:** “Translation of Lyrics into Russian for Yandex Music”  
 **Effective date:** December 5, 2026  
-**Contact:** [your email]
+**Contact:** tobvlad@gmail.com
 
 This is an unofficial extension and is not affiliated with or endorsed by Yandex.
 
@@ -78,4 +78,4 @@ This is an unofficial extension and is not affiliated with or endorsed by Yandex
 
 Data recipients: LRCLIB (`https://lrclib.net`) for lyrics search; DeepSeek (`https://chat.deepseek.com`) for translation and lyrics lookup; Hugging Face (`https://huggingface.co`) to download the Whisper model; Yandex Music (`https://music.yandex.ru`, `https://api.music.yandex.*`) with the user’s existing session to read track data and lyrics.
 
-Audio is never sent to any server. Account credentials and cookies stay in the browser. Removing the extension deletes its local data. Contact: [your email].
+Audio is never sent to any server. Account credentials and cookies stay in the browser. Removing the extension deletes its local data. Contact: tobvlad@gmail.com.
