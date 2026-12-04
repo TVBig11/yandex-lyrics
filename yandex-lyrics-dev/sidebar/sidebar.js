@@ -181,7 +181,9 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   sample = msg;
   $('position-debug').textContent =
     `Позиция: ${msg.position.toFixed(1)} с, ${msg.playing ? 'играет' : 'пауза'} (источник: ${msg.source})`
-    + (msg.mode ? ` · режим: ${msg.mode}` : '');
+    + (msg.mode ? ` · режим: ${msg.mode}` : '')
+    + ` · выделение: ${getComputedStyle(document.body).getPropertyValue('-moz-user-select')
+      || getComputedStyle(document.body).getPropertyValue('user-select') || '?'}`;
   scheduleHighlight();
 });
 
