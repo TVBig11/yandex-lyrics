@@ -90,7 +90,8 @@
     "default_title": "Текст песни (отладка)",
     "default_panel": "sidebar/sidebar.html",
     "default_icon": "icons/icon.svg",
-    "open_at_install": true
+    "open_at_install": true,
+    "browser_style": false
   },
   "commands": {
     "_execute_sidebar_action": {
