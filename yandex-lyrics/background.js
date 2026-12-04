@@ -46,6 +46,8 @@ function setCurrent(tabId, track) {
     updatedAt: Date.now(),
     lyrics: changed ? null : current.lyrics,
     translation: changed ? null : current.translation,
+    // Год альбома для заголовка (см. album-year.js)
+    albumYear: changed ? null : current.albumYear,
     // Ход поиска в LRCLIB для этого трека (см. loadLyrics)
     lrclibDebug: changed ? undefined : current.lrclibDebug,
     // Журнал последней попытки поставить трек на паузу (см. content.js) — для «Диагностики»
@@ -58,6 +60,10 @@ function setCurrent(tabId, track) {
     lyricsUiDebug: current ? current.lyricsUiDebug : undefined,
     // Журнал перехвата текстов Яндекса (см. yandex.js)
     yandexDebug: yandexLog,
+    // Журнал поиска года альбома (см. album-year.js)
+    yearDebug: yearLog,
+    // Ход ответа DeepSeek в его вкладке (см. deepseek-page.js) — для «Диагностики»
+    deepseekDebug: current ? current.deepseekDebug : undefined,
     // Ход расчёта таймингов по звуку (см. whisper/timings.js)
     timings: changed ? null : current.timings,
   };
@@ -158,13 +164,27 @@ function onYandexLyrics(lyrics) {
   rememberYandexLyrics(current.track, lyrics).then(() => reload({ dropCache: false, previous }));
 }
 
-// Текст с таймингами от Яндекса: из кеша или попросив плеер его загрузить
+// Текст с таймингами от Яндекса: из кеша или попросив плеер его загрузить.
+// Параллельные вызовы для одной песни делят один запрос: иначе «Текст» в плеере
+// открывался бы несколько раз подряд.
+const yandexFetches = new Map(); // songKey → Promise
+
 async function fetchYandexLyrics(track, run) {
-  const cacheKey = 'ym:' + songKey(track);
-  const cached = (await browser.storage.local.get(cacheKey))[cacheKey] || yandexSession.get(songKey(track));
+  // Если в сборке нет перехвата текста Яндекса — источник не участвует
+  if (!PLATFORM.yandexLyrics) return null;
+  const key = songKey(track);
+  const cacheKey = 'ym:' + key;
+  const cached = (await browser.storage.local.get(cacheKey))[cacheKey] || yandexSession.get(key);
   if (cached) return cached.status === 'found' ? cached : null; // { status: 'none' } — у Яндекса текста нет
   if (!settings.yandexLyrics || run !== activeRun || !current) return null;
+  if (yandexFetches.has(key)) return yandexFetches.get(key);
 
+  const request = requestYandexLyrics(track, run).finally(() => yandexFetches.delete(key));
+  yandexFetches.set(key, request);
+  return request;
+}
+
+async function requestYandexLyrics(track, run) {
   const tabId = current.tabId;
   let answer = null;
   try {
@@ -217,6 +237,13 @@ async function isFullyCached(track) {
 async function loadLyrics(track, run, opts) {
   try {
     update(run, { lyrics: { status: 'loading' }, translation: null });
+
+    // Год альбома (см. album-year.js): для поиска текста он не нужен, поэтому своим ходом
+    albumYearFor(track)
+      .then((found) => {
+        if (found && found.year) update(run, { albumYear: found.year });
+      })
+      .catch(() => {});
     // Если чего-то не хватает, ставим трек на паузу сразу, до любого поиска
     if (opts.allowHold && settings.holdUntilReady && !(await isFullyCached(track))) startHold(run, true);
 
@@ -332,6 +359,14 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     reload({ dropCache: true });
     return;
   }
+  // Диагностика со страницы DeepSeek приходит из чужой вкладки — проверять её id нельзя
+  if (msg.type === 'deepseek-debug') {
+    if (current) {
+      current.deepseekDebug = msg.info;
+      publish();
+    }
+    return;
+  }
   const debugField = {
     'player-debug': 'playerDebug',
     'audio-debug': 'audioDebug',
@@ -378,10 +413,8 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (!settings.holdUntilReady) releaseHold();
 });
 
-// Кнопка на панели инструментов открывает и закрывает боковую панель
-browser.browserAction.onClicked.addListener(() => {
-  browser.sidebarAction.toggle();
-});
+// Кнопка на панели инструментов открывает панель с текстом
+browser.browserAction.onClicked.addListener((tab) => openTextPanel(tab));
 
 loadSettings().then((loaded) => { settings = loaded; });
 publish();

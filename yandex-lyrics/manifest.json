@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Тексты песен для Яндекс Музыки",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Показывает текст песни, играющей в Яндекс Музыке, с переводом и подсветкой строк в боковой панели Firefox.",
   "browser_specific_settings": {
     "gecko": {
@@ -39,10 +39,13 @@
   ],
   "background": {
     "scripts": [
+      "platform.js",
       "settings.js",
       "lrclib.js",
       "deepseek.js",
       "yandex.js",
+      "album-year.js",
+      "album-year-intercept.js",
       "direct-audio.js",
       "whisper/align.js",
       "whisper/timings.js",
@@ -87,7 +90,8 @@
     "default_title": "Текст песни",
     "default_panel": "sidebar/sidebar.html",
     "default_icon": "icons/icon.svg",
-    "open_at_install": true
+    "open_at_install": true,
+    "browser_style": false
   },
   "commands": {
     "_execute_sidebar_action": {

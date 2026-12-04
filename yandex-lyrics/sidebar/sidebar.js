@@ -48,7 +48,7 @@ function sourceLabel(lyrics) {
 function renderTimings(nowPlaying) {
   const timings = nowPlaying && nowPlaying.timings;
   const running = Boolean(timings && timings.status === 'running');
-  $('timings').hidden = !sidebarSettings.whisperTimings || !nowPlaying || !nowPlaying.track;
+  $('timings').hidden = !PLATFORM.timings || !sidebarSettings.whisperTimings || !nowPlaying || !nowPlaying.track;
   $('timings').disabled = running;
   const status = $('timings-status');
   status.textContent = timings ? timings.text : '';
@@ -181,7 +181,9 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   sample = msg;
   $('position-debug').textContent =
     `Позиция: ${msg.position.toFixed(1)} с, ${msg.playing ? 'играет' : 'пауза'} (источник: ${msg.source})`
-    + (msg.mode ? ` · режим: ${msg.mode}` : '');
+    + (msg.mode ? ` · режим: ${msg.mode}` : '')
+    + ` · выделение: ${getComputedStyle(document.body).getPropertyValue('-moz-user-select')
+      || getComputedStyle(document.body).getPropertyValue('user-select') || '?'}`;
   scheduleHighlight();
 });
 
@@ -219,7 +221,8 @@ function render(nowPlaying) {
 
   $('title').textContent = track.title;
   $('artist').textContent = track.artist;
-  $('album').textContent = track.album;
+  // Год альбома идёт после названия: «Альбом · 2003» (см. album-year.js)
+  $('album').textContent = [track.album, nowPlaying.albumYear].filter(Boolean).join(' · ');
 
   const state = $('state');
   state.textContent = STATE_LABELS[track.playbackState] || '';
@@ -321,6 +324,14 @@ $('seek-collect').addEventListener('click', async () => {
 $('whisper-test').addEventListener('click', () => {
   browser.tabs.create({ url: browser.runtime.getURL('whisper/whisper-test.html') });
 });
+
+// В Chrome-сборке сбора звука и Whisper пока нет — прячем связанные кнопки
+if (!PLATFORM.timings) {
+  for (const id of ['decode-test', 'seek-collect', 'whisper-test', 'decode-result']) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
+}
 
 loadSettings()
   .then(applySettings)

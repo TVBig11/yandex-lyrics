@@ -106,6 +106,23 @@ async function load({ model, device, dtype, wasmPaths, bufferCache }) {
   return Math.round(performance.now() - started);
 }
 
+// Whisper иногда зацикливается на одном слове (особенно на инструментальных проигрышах)
+function dropRepeatRuns(words, limit = 4) {
+  const out = [];
+  let run = 1;
+  for (const word of words) {
+    const prev = out[out.length - 1];
+    if (prev && prev.text.toLowerCase() === word.text.toLowerCase()) {
+      run++;
+      if (run > limit) continue;
+    } else {
+      run = 1;
+    }
+    out.push(word);
+  }
+  return out;
+}
+
 async function transcribe({ pcm, language }) {
   const total = Math.max(1, Math.ceil(Math.max(0, pcm.length / SAMPLE_RATE - WINDOW_S) / STEP_S) + 1);
   const all = [];
@@ -119,14 +136,16 @@ async function transcribe({ pcm, language }) {
     // Из перекрытия берём слова той половины, что ближе к середине своего окна
     const from = i === 0 ? 0 : offset + (WINDOW_S - STEP_S) / 2;
     const to = last ? Infinity : offset + STEP_S + (WINDOW_S - STEP_S) / 2;
+    // Whisper иногда «слышит» слова за концом среза (особенно в тишине в конце трека)
+    const sliceEnd = offset + slice.length / SAMPLE_RATE;
     const words = (out.chunks || [])
       .filter((c) => c.timestamp && typeof c.timestamp[0] === 'number')
       .map((c) => ({ text: c.text.trim(), start: c.timestamp[0] + offset, end: (c.timestamp[1] ?? c.timestamp[0]) + offset }))
-      .filter((w) => w.text && w.start >= from && w.start < to);
+      .filter((w) => w.text && w.start >= from && w.start < to && w.start < sliceEnd);
     all.push(...words);
     self.postMessage({ type: 'window', index: i, total, words, ms: Math.round(performance.now() - t) });
   }
-  return { words: all, ms: Math.round(performance.now() - started) };
+  return { words: dropRepeatRuns(all), ms: Math.round(performance.now() - started) };
 }
 
 self.onmessage = async (event) => {

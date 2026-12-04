@@ -42,9 +42,10 @@ function wordSimilarity(a, b) {
 // строки не опознано, а опознано, например, третье
 const ALIGN_WORD_SECONDS = 0.35;
 
-// lines: [{ text }] — строки текста; recognized: [{ text, start }] — слова от Whisper.
-// Возвращает { times: [время начала строки или null], matchedWords, lyricWords,
-// perLine: [{ total, matched }] — слов в строке и сколько из них опознано }.
+// lines: [{ text }] — строки текста; recognized: [{ text, start, end }] — слова от Whisper.
+// Возвращает { times: [время начала строки или null], ends: [конец последнего опознанного
+// слова строки или null], matchedWords, lyricWords, perLine: [{ total, matched }] —
+// слов в строке и сколько из них опознано }.
 function alignLyrics(lines, recognized) {
   const lyric = [];
   lines.forEach((line, lineIndex) => {
@@ -52,7 +53,7 @@ function alignLyrics(lines, recognized) {
   });
   const heard = [];
   for (const r of recognized) {
-    for (const word of alignWords(r.text)) heard.push({ word, start: r.start });
+    for (const word of alignWords(r.text)) heard.push({ word, start: r.start, end: r.end });
   }
 
   // score[i][j] — лучший суммарный балл для первых i слов текста и j распознанных
@@ -85,19 +86,24 @@ function alignLyrics(lines, recognized) {
 
   // Время строки — по первому опознанному слову, с поправкой на неопознанные слова перед ним.
   // Строку, где опознано меньше трети слов (и меньше двух), не размечаем: это скорее случайность.
+  // Конец строки — конец её последнего опознанного слова.
   const times = lines.map(() => null);
-  const perLine = lines.map(() => ({ total: 0, matched: 0, first: null }));
+  const ends = lines.map(() => null);
+  const perLine = lines.map(() => ({ total: 0, matched: 0, first: null, lastEnd: null }));
   lyric.forEach((w, k) => {
     const info = perLine[w.lineIndex];
     info.total++;
     if (matchOf[k] === -1) return;
     info.matched++;
-    if (!info.first) info.first = { pos: w.pos, start: heard[matchOf[k]].start };
+    const heardWord = heard[matchOf[k]];
+    if (!info.first) info.first = { pos: w.pos, start: heardWord.start };
+    if (typeof heardWord.end === 'number') info.lastEnd = heardWord.end;
   });
   perLine.forEach((info, idx) => {
     if (!info.first) return;
     if (info.matched < 2 && info.matched / info.total < 1 / 3) return;
     times[idx] = Math.max(0, info.first.start - info.first.pos * ALIGN_WORD_SECONDS);
+    if (info.lastEnd !== null) ends[idx] = info.lastEnd;
   });
   // Порядок строк должен сохраняться: время, которое меньше времени предыдущей строки, — ошибка
   let last = -Infinity;
@@ -109,6 +115,7 @@ function alignLyrics(lines, recognized) {
 
   return {
     times,
+    ends,
     matchedWords: matchOf.filter((x) => x !== -1).length,
     lyricWords: n,
     perLine: perLine.map(({ total, matched }) => ({ total, matched })),

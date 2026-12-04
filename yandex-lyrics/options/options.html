@@ -9,7 +9,7 @@
   <main>
     <h1>Тексты песен для Яндекс Музыки</h1>
 
-    <section>
+    <section id="sourcesSection">
       <h2>Источники текста</h2>
       <label class="check">
         <input type="checkbox" id="yandexLyrics">
@@ -19,6 +19,30 @@
         Плеер загружает свой текст, только когда открыт режим «Текст». Поэтому при смене трека
         расширение на секунду незаметно открывает его и сразу закрывает. Если текста в Яндексе нет,
         расширение ищет его в LRCLIB, а затем через DeepSeek.
+      </p>
+    </section>
+
+    <section>
+      <h2>Поиск в LRCLIB</h2>
+      <label class="check">
+        <input type="checkbox" id="lrclibLongSearch">
+        Долгий поиск
+      </label>
+      <label class="row" id="lrclibTimeRow">
+        <span>Выполнять максимум</span>
+        <span class="field"><input type="number" id="lrclibMaxSeconds" step="1"> секунд</span>
+      </label>
+      <label class="row">
+        <span>Количество обращений:</span>
+        <span class="field"><input type="number" id="lrclibAttempts" step="1"></span>
+      </label>
+      <p class="hint">
+        LRCLIB иногда отвечает «сервер занят» (503). Тогда расширение ждёт и повторяет запрос:
+        паузы 1,5 → 2 → 4 → 6 → 10 секунд, дальше всегда по 10. «Количество обращений» — сколько
+        раз обращаться на каждый шаг поиска: сначала по названию и исполнителю, затем по первому
+        исполнителю, затем свободным запросом. «Долгий поиск» снимает ограничение по времени:
+        каждый из трёх шагов делает все обращения подряд, сколько бы времени это ни заняло.
+        Когда он выключен, на все три шага вместе отводится время из поля выше.
       </p>
     </section>
 
@@ -67,7 +91,7 @@
       </p>
     </section>
 
-    <section>
+    <section id="timingsSection">
       <h2>Тайминги по звуку</h2>
       <label class="check">
         <input type="checkbox" id="whisperTimings">
@@ -168,6 +192,7 @@
     <p id="saved" class="saved" hidden>Сохранено</p>
   </main>
 
+  <script src="../platform.js"></script>
   <script src="../settings.js"></script>
   <script src="options.js"></script>
 </body>

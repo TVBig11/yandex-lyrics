@@ -2,14 +2,22 @@
 
 const $ = (id) => document.getElementById(id);
 
-const CHECKBOXES = ['yandexLyrics', 'translate', 'holdUntilReady', 'closeDeepSeekTab', 'karaoke', 'autoScroll', 'whisperTimings'];
+const CHECKBOXES = ['yandexLyrics', 'translate', 'holdUntilReady', 'closeDeepSeekTab', 'karaoke', 'autoScroll', 'whisperTimings', 'lrclibLongSearch'];
 // Выпадающие списки с текстовыми значениями, которые сохраняются как есть
 const SELECTS = ['targetLang', 'whisperModel', 'whisperDevice', 'whisperPrecision', 'whisperBufferCache', 'whisperLanguage'];
+// Числовые поля: значение приводится к допустимым пределам
+const NUMBERS = {
+  lrclibMaxSeconds: LRCLIB_LIMITS.maxSeconds,
+  lrclibAttempts: LRCLIB_LIMITS.attempts,
+};
 
-// Настройки Whisper доступны, только когда формирование таймингов включено
+// Настройки Whisper доступны, только когда формирование таймингов включено;
+// потолок времени поиска — только когда долгий поиск выключен
 function updateDisabled(settings) {
   $('targetLang').disabled = !settings.translate;
   $('whisperOptions').disabled = !settings.whisperTimings;
+  $('lrclibMaxSeconds').disabled = settings.lrclibLongSearch;
+  $('lrclibTimeRow').classList.toggle('disabled', settings.lrclibLongSearch);
 }
 
 function fillSelects() {
@@ -34,6 +42,11 @@ async function save() {
   for (const id of CHECKBOXES) settings[id] = $(id).checked;
   for (const id of SELECTS) settings[id] = $(id).value;
   settings.fontSize = Number($('fontSize').value);
+  for (const [id, limits] of Object.entries(NUMBERS)) {
+    settings[id] = clampSetting($(id).value, limits, DEFAULT_SETTINGS[id]);
+    // Показываем, к какому значению привелось введённое
+    if ($(id).value !== String(settings[id])) $(id).value = String(settings[id]);
+  }
   await saveSettings(settings);
   updateDisabled(settings);
   showSaved();
@@ -57,13 +70,21 @@ async function clearCache() {
 
 async function init() {
   fillSelects();
+  // В Chrome-сборке перехвата текста Яндекса и таймингов по звуку пока нет — прячем их настройки
+  if (!PLATFORM.yandexLyrics) $('sourcesSection').hidden = true;
+  if (!PLATFORM.timings) $('timingsSection').hidden = true;
   const settings = await loadSettings();
   for (const id of CHECKBOXES) $(id).checked = settings[id];
   for (const id of SELECTS) $(id).value = settings[id];
   $('fontSize').value = String(settings.fontSize);
+  for (const [id, limits] of Object.entries(NUMBERS)) {
+    $(id).min = String(limits.min);
+    $(id).max = String(limits.max);
+    $(id).value = String(clampSetting(settings[id], limits, DEFAULT_SETTINGS[id]));
+  }
   updateDisabled(settings);
 
-  for (const id of [...CHECKBOXES, ...SELECTS, 'fontSize']) {
+  for (const id of [...CHECKBOXES, ...SELECTS, ...Object.keys(NUMBERS), 'fontSize']) {
     $(id).addEventListener('change', save);
   }
   $('clearCache').addEventListener('click', clearCache);

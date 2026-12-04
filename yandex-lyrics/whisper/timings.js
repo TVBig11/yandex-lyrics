@@ -59,11 +59,17 @@ async function withSavedTimings(track, lyrics) {
 
 // --- Расчёт ---
 
+// Секунды для «Диагностики»: два знака после запятой, null для отсутствующего времени
+const roundSeconds = (t) => (typeof t === 'number' && Number.isFinite(t) ? Number(t.toFixed(2)) : null);
+
 // Времена строк из распознанных слов: сдвиг вычитаем, а строки текста без времени между
-// двумя найденными получают время, равномерно распределённое между ними
+// двумя найденными получают время, равномерно распределённое между ними.
+// Возвращает { times, ends } — начало строки и конец её последнего опознанного слова.
 function lineTimes(lines, words, model) {
   const shift = WHISPER_SHIFT_S[model] || 0;
-  const times = alignLyrics(lines, words).times.map((t) => (t === null ? null : Math.max(0, t - shift)));
+  const aligned = alignLyrics(lines, words);
+  const times = aligned.times.map((t) => (t === null ? null : Math.max(0, t - shift)));
+  const ends = aligned.ends.map((e, i) => (e === null || times[i] === null ? null : Math.max(times[i], e - shift)));
   let prev = -1;
   times.forEach((t, i) => {
     if (t === null) return;
@@ -76,13 +82,27 @@ function lineTimes(lines, words, model) {
     }
     prev = i;
   });
-  return times.map((t, i) => (lines[i].text && t !== null ? Number(t.toFixed(2)) : null));
+  const rounded = times.map((t, i) => (lines[i].text && t !== null ? Number(t.toFixed(2)) : null));
+  // Своих опознанных слов у строки не было — тянем её до начала следующей размеченной строки,
+  // а последнюю — до конца последнего распознанного слова (если концы слов вообще известны)
+  const wordEnds = words.map((w) => w.end).filter((e) => typeof e === 'number');
+  const lastWordEnd = wordEnds.length ? Math.max(...wordEnds) - shift : null;
+  const endsOut = ends.map((e, i) => {
+    if (rounded[i] === null) return null;
+    if (e !== null) return Number(Math.max(rounded[i], e).toFixed(2));
+    const end = rounded.slice(i + 1).find((t) => t !== null) ?? lastWordEnd;
+    return end === null ? null : Number(Math.max(rounded[i], end).toFixed(2));
+  });
+  return { times: rounded, ends: endsOut };
 }
 
-// Прямой файл трека: перехваченный целиком или скачанный заново по адресу аудиоэлемента
+// Прямой файл трека: перехваченный целиком (только Firefox) или скачанный заново
+// по адресу аудиоэлемента (так работает Chrome — там перехвата тел ответов нет)
 async function directTrackBytes(src, step) {
-  const intercepted = directAudio(src, true);
-  if (intercepted.bytes) return intercepted.bytes;
+  if (typeof directAudio === 'function') {
+    const intercepted = directAudio(src, true);
+    if (intercepted.bytes) return intercepted.bytes;
+  }
   step('Скачиваю файл трека…');
   let response;
   try {
@@ -91,7 +111,12 @@ async function directTrackBytes(src, step) {
     throw new Error('не удалось скачать файл трека: ' + e.message);
   }
   if (!response.ok) throw new Error(`не удалось скачать файл трека: сервер ответил ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // Для «Диагностики»: что именно скачалось — размер, тип, диапазон и первые байты
+  const head = Array.from(bytes.slice(0, 8)).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+  step(`Скачано ${(bytes.length / 1048576).toFixed(2)} МБ, тип ${response.headers.get('content-type') || '—'}`
+    + `, диапазон ${response.headers.get('content-range') || 'нет'}, начало ${head || '—'}`);
+  return bytes;
 }
 
 // Язык песни для Whisper. Если в настройках «определить», берём его из текста: сам Whisper
@@ -136,18 +161,81 @@ function whisperCall(job, msg, expect, onMessage, transfer = []) {
   });
 }
 
-// Состояние расчёта для панели: { status: 'running' | 'done' | 'error', text }
-function setTimingsState(key, status, text, force = true) {
+// Состояние расчёта для панели: { status: 'running' | 'done' | 'error', text }.
+// У готового расчёта добавляется подробная расшифровка строк и слов — она видна в «Диагностике».
+function setTimingsState(key, status, text, force = true, details = null) {
   if (!current || trackKey(current.track) !== key) return;
   const job = timingsJob && timingsJob.key === key ? timingsJob : null;
   if (!force && job && Date.now() - job.lastPublish < TIMINGS_PUBLISH_MS) return;
   if (job) job.lastPublish = Date.now();
-  current.timings = { status, text };
+  current.timings = details ? { status, text, ...details } : { status, text };
   publish();
+}
+
+// Uint8Array → base64: Chrome передаёт сообщения через JSON, типизированные массивы так не ходят
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+// Расчёт: расшифровка звука и распознавание слов. В Firefox всё идёт здесь, в фоновом скрипте;
+// в Chrome — в offscreen-документе: в service worker нет WebAudio, и его могут усыпить
+// посреди распознавания.
+async function runWhisper(job, opts) {
+  if (PLATFORM.offscreen) return offscreenWhisper(job, opts);
+  return localWhisper(job, opts);
+}
+
+async function localWhisper(job, opts) {
+  const { step, alive } = opts;
+  step('Расшифровываю звук…');
+  const pcm = await decodeTimingsPcm(opts.bytes);
+  const seconds = pcm.length / WHISPER_SAMPLE_RATE;
+  if (opts.trackSeconds && Math.abs(seconds - opts.trackSeconds) > TIMINGS_DURATION_SLACK_S) {
+    throw new Error(`собранный звук длится ${Math.round(seconds)} с, а трек — ${opts.trackSeconds} с`);
+  }
+  if (!alive()) return null;
+
+  step('Загружаю модель Whisper…');
+  job.worker = new Worker(browser.runtime.getURL('whisper/whisper-worker.js'), { type: 'module' });
+  const files = new Map();
+  await whisperCall(job, {
+    type: 'load',
+    model: WHISPER_MODEL_ID(opts.model),
+    device: opts.device,
+    dtype: opts.precision === 'auto' ? WHISPER_AUTO_DTYPES[opts.device]
+      : { encoder_model: opts.precision, decoder_model_merged: opts.precision },
+    wasmPaths: WHISPER_WASM_PATHS,
+    bufferCache: opts.bufferCache,
+  }, 'loaded', (m) => {
+    const data = m.data;
+    if (m.type !== 'progress' || data.status !== 'progress' || !data.total) return;
+    files.set(data.file, { loaded: data.loaded, total: data.total });
+    let loaded = 0;
+    let total = 0;
+    for (const f of files.values()) {
+      loaded += f.loaded;
+      total += f.total;
+    }
+    step(`Загружаю модель Whisper: ${Math.round(loaded / 1048576)} из ${Math.round(total / 1048576)} МБ`, false);
+  });
+  if (!alive()) return null;
+
+  step(`Распознаю слова (${opts.languageNote}): первое окно (30 с)…`);
+  const done = await whisperCall(job, { type: 'transcribe', pcm, language: opts.language },
+    'done', (m) => {
+      if (m.type === 'window') step(`Распознаю слова (${opts.languageNote}): готово окон ${m.index + 1} из ${m.total}`);
+    }, [pcm.buffer]);
+  return { words: done.words };
 }
 
 // Трек переключили или вкладку закрыли — расчёт больше не нужен
 function cancelTimings() {
+  if (PLATFORM.offscreen) browser.runtime.sendMessage({ type: 'offscreen-cancel' }).catch(() => {});
   if (!timingsJob) return;
   const job = timingsJob;
   timingsJob = null;
@@ -163,7 +251,13 @@ async function makeTimings() {
   const job = { key, worker: null, reject: null, lastPublish: 0 };
   timingsJob = job;
   const alive = () => timingsJob === job && current && trackKey(current.track) === key;
-  const step = (text, force = true) => setTimingsState(key, 'running', text, force);
+  // Последние шаги держим в памяти: если расчёт сорвётся, по ним видно, на чём именно
+  const steps = [];
+  const step = (text, force = true) => {
+    steps.push(text);
+    if (steps.length > 4) steps.shift();
+    setTimingsState(key, 'running', text, force);
+  };
   const model = settings.whisperModel;
   const device = settings.whisperDevice;
   try {
@@ -175,74 +269,77 @@ async function makeTimings() {
     forgetHold();
 
     step('Ставлю трек на паузу и собираю звук…');
-    const collected = await browser.tabs.sendMessage(tabId, { type: 'timings-collect' });
+    // id трека: запомненный из перехвата или сохранённый вместе с текстом Яндекса
+    const yandexId = current.yandexTrackId
+      || (lyrics.source === YANDEX_SOURCE && lyrics.sourceId ? lyrics.sourceId : undefined);
+    const collected = await browser.tabs.sendMessage(tabId, {
+      type: 'timings-collect',
+      trackId: yandexId,
+    });
     if (!collected) throw new Error('вкладка Яндекс Музыки не ответила');
     if (!collected.ok) throw new Error(collected.error);
     if (!alive()) return;
     let bytes = collected.bytes;
-    if (collected.mode === 'direct') bytes = await directTrackBytes(collected.src, step);
-    if (!alive()) return;
-
-    step('Расшифровываю звук…');
-    const pcm = await decodeTimingsPcm(bytes);
-    bytes = null;
-    const seconds = pcm.length / WHISPER_SAMPLE_RATE;
-    if (track.duration && Math.abs(seconds - track.duration) > TIMINGS_DURATION_SLACK_S) {
-      throw new Error(`собранный звук длится ${Math.round(seconds)} с, а трек — ${track.duration} с`);
-    }
-    if (!alive()) return;
-
-    step('Загружаю модель Whisper…');
-    job.worker = new Worker(browser.runtime.getURL('whisper/whisper-worker.js'), { type: 'module' });
-    const files = new Map();
-    const precision = settings.whisperPrecision;
-    await whisperCall(job, {
-      type: 'load',
-      model: WHISPER_MODEL_ID(model),
-      device,
-      dtype: precision === 'auto' ? WHISPER_AUTO_DTYPES[device]
-        : { encoder_model: precision, decoder_model_merged: precision },
-      wasmPaths: WHISPER_WASM_PATHS,
-      bufferCache: settings.whisperBufferCache,
-    }, 'loaded', (m) => {
-      const data = m.data;
-      if (m.type !== 'progress' || data.status !== 'progress' || !data.total) return;
-      files.set(data.file, { loaded: data.loaded, total: data.total });
-      let loaded = 0;
-      let total = 0;
-      for (const f of files.values()) {
-        loaded += f.loaded;
-        total += f.total;
-      }
-      step(`Загружаю модель Whisper: ${Math.round(loaded / 1048576)} из ${Math.round(total / 1048576)} МБ`, false);
-    });
+    let bytesBase64 = collected.bytesBase64;
+    if (collected.info) step(collected.info);
+    if (collected.mode === 'direct' && !bytesBase64) bytes = await directTrackBytes(collected.src, step);
+    // Chrome передаёт сообщения через JSON, поэтому в offscreen-документ байты идут строкой
+    if (PLATFORM.offscreen && bytes && !bytesBase64) bytesBase64 = bytesToBase64(bytes);
     if (!alive()) return;
 
     const language = timingsLanguage(lyrics, current.translation);
     const languageNote = `язык: ${language || 'определял Whisper'}`;
-    step(`Распознаю слова (${languageNote}): первое окно (30 с)…`);
-    const done = await whisperCall(job, { type: 'transcribe', pcm, language },
-      'done', (m) => {
-        if (m.type === 'window') step(`Распознаю слова (${languageNote}): готово окон ${m.index + 1} из ${m.total}`);
-      }, [pcm.buffer]);
-    if (!alive()) return;
+    const done = await runWhisper(job, {
+      bytes,
+      bytesBase64,
+      model,
+      device,
+      precision: settings.whisperPrecision,
+      bufferCache: settings.whisperBufferCache,
+      language,
+      languageNote,
+      step,
+      alive,
+      trackSeconds: track.duration,
+    });
+    bytes = null;
+    if (!done || !alive()) return;
 
     // Пока шло распознавание, текст мог смениться (например, пришёл текст Яндекса)
     const now = current.lyrics;
     if (!now || now.status !== 'found' || !sameTexts(now.lines, texts)) {
       throw new Error('текст песни сменился во время расчёта — нажмите «Тайминги» ещё раз');
     }
-    const times = lineTimes(now.lines, done.words, model);
+    const { times, ends } = lineTimes(now.lines, done.words, model);
     const timed = times.filter((t) => t !== null).length;
     if (!timed) throw new Error(`Whisper не опознал в треке слов текста (распознано слов: ${done.words.length}, ${languageNote})`);
-    const saved = { texts, times, model, device, precision, language, createdAt: Date.now() };
+    const saved = { texts, times, model, device, precision: settings.whisperPrecision, language, createdAt: Date.now() };
     await browser.storage.local.set({ [timingsKey(track)]: saved });
     if (!alive()) return;
     current.lyrics = applyTimings(now, saved);
-    setTimingsState(key, 'done', `Тайминги рассчитаны: строк ${timed} из ${texts.filter(Boolean).length} (${languageNote})`);
+    // Подробности для «Диагностики»: время каждой строки и все распознанные слова
+    const details = {
+      model,
+      device,
+      precision: settings.whisperPrecision,
+      language: language || null,
+      // Откуда взялся звук: ключ сразу или после перезапуска, режим сбора
+      collect: collected.info || null,
+      mode: collected.mode || null,
+      lines: now.lines
+        .map((line, i) => ({ n: i + 1, start: roundSeconds(times[i]), end: roundSeconds(ends[i]), text: line.text }))
+        .filter((entry) => entry.text),
+      words: done.words.map((w) => ({ start: roundSeconds(w.start), end: roundSeconds(w.end), text: w.text })),
+    };
+    setTimingsState(key, 'done',
+      `Тайминги рассчитаны: строк ${timed} из ${texts.filter(Boolean).length} (${languageNote})`, true, details);
     browser.tabs.sendMessage(tabId, { type: 'timings-play' }).catch(() => {});
   } catch (e) {
-    if (timingsJob === job) setTimingsState(key, 'error', 'Тайминги не рассчитаны: ' + String(e && e.message || e));
+    if (timingsJob === job) {
+      const trace = steps.slice(-3).join(' → ');
+      setTimingsState(key, 'error', 'Тайминги не рассчитаны: ' + String((e && e.message) || e)
+        + (trace ? ` [${trace}]` : ''));
+    }
     console.error(e);
   } finally {
     // Модель и её память видеокарты отпускаем: в следующий раз она загрузится из кеша браузера

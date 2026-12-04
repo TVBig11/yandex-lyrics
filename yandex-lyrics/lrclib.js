@@ -53,16 +53,62 @@ function score(item, track) {
 }
 
 // На тяжёлые запросы (особенно свободный поиск q) LRCLIB иногда отвечает 503
-// «The server is busy, please retry in a moment» — один раз повторяем после паузы.
-async function searchLrclib(params) {
+// «The server is busy, please retry in a moment». Ждём и повторяем: паузы 1,5 → 2 → 4 → 6 → 10 с,
+// дальше всегда по 10 с. Другие коды не повторяем — они не про занятость сервера.
+const RETRY_DELAYS = [1500, 2000, 4000, 6000, 10000];
+const RETRY_DELAY_MAX = 10000;
+
+const retryDelay = (attempt) => RETRY_DELAYS[attempt] ?? RETRY_DELAY_MAX;
+
+// «после 1 обращения» / «после 6 обращений»
+const attemptsWord = (count) => (count === 1 ? 'обращения' : 'обращений');
+
+// Пределы поиска из настроек: сколько раз обращаться на каждом шаге и (когда долгий поиск
+// выключен) сколько секунд на все шаги вместе. При включённом долгом поиске потолка нет —
+// поиск ограничен только числом обращений.
+function searchLimits() {
+  const attempts = clampSetting(settings.lrclibAttempts, LRCLIB_LIMITS.attempts, DEFAULT_SETTINGS.lrclibAttempts);
+  const budgetMs = settings.lrclibLongSearch
+    ? Infinity
+    : clampSetting(settings.lrclibMaxSeconds, LRCLIB_LIMITS.maxSeconds, DEFAULT_SETTINGS.lrclibMaxSeconds) * 1000;
+  return { attempts, budgetMs };
+}
+
+// Ошибка «время вышло»: помечаем её, чтобы вызывающий не начинал новые запросы
+function budgetError(reason, budgetMs) {
+  const seconds = Math.round(budgetMs / 1000);
+  const error = new Error(`потолок поиска ${seconds} с исчерпан${reason ? ` (${reason})` : ''}`);
+  error.budgetExhausted = true;
+  return error;
+}
+
+async function searchLrclib(params, limits, deadline, onRetry = () => {}) {
   const url = LRCLIB_URL + '?' + new URLSearchParams(params);
-  let res = await fetch(url, { headers: LRCLIB_HEADERS });
-  if (res.status === 503) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    res = await fetch(url, { headers: LRCLIB_HEADERS });
+  for (let attempt = 0; ; attempt++) {
+    // Запрос ограничен тем, что осталось от общего времени: зависший сервер не съест его целиком
+    const left = deadline - Date.now();
+    if (left < 1000) throw budgetError(`на обращение ${attempt + 1} времени не осталось`, limits.budgetMs);
+    const options = { headers: LRCLIB_HEADERS };
+    if (Number.isFinite(left)) options.signal = AbortSignal.timeout(left);
+    let res;
+    try {
+      res = await fetch(url, options);
+    } catch (e) {
+      if (e.name === 'AbortError' || e.name === 'TimeoutError') throw budgetError('ответа не дождались', limits.budgetMs);
+      throw e;
+    }
+    if (res.status !== 503) {
+      if (!res.ok) throw new Error('LRCLIB ответил ' + res.status);
+      return res.json();
+    }
+    if (attempt >= limits.attempts - 1) {
+      throw new Error(`LRCLIB ответил 503 после ${limits.attempts} ${attemptsWord(limits.attempts)}`);
+    }
+    const delay = retryDelay(attempt);
+    if (deadline - Date.now() <= delay) throw budgetError(`после ${attempt + 1} ${attemptsWord(attempt + 1)}`, limits.budgetMs);
+    onRetry(attempt + 1, delay);
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
-  if (!res.ok) throw new Error('LRCLIB ответил ' + res.status);
-  return res.json();
 }
 
 // Метка времени слова в расширенном LRC: «[00:12.00] <00:12.00>слово <00:12.50>другое»
@@ -112,6 +158,17 @@ function toLyrics(item) {
   };
 }
 
+// Строка «Диагностики» про одну найденную запись: id, name, trackName, artistName,
+// albumName, duration — чтобы было видно весь список, из которого выбирали.
+function describeItem(item, s) {
+  const field = (value) => (value === undefined || value === null || value === '' ? '—' : value);
+  const duration = typeof item.duration === 'number' ? item.duration.toFixed(1) + ' с' : '—';
+  const points = s === -Infinity ? 'нет текста' : String(s);
+  return `    id ${field(item.id)} · name «${field(item.name)}»`
+    + ` · trackName «${field(item.trackName)}» · artistName «${field(item.artistName)}»`
+    + ` · albumName «${field(item.albumName)}» · ${duration} · балл ${points}`;
+}
+
 // Возвращает найденный текст или null, если в LRCLIB подходящей записи нет.
 // onLog получает по строке на каждый шаг — для «Диагностики» (без самого текста).
 async function findLyrics(track, onLog = () => {}) {
@@ -122,9 +179,15 @@ async function findLyrics(track, onLog = () => {}) {
     return cached;
   }
 
-  // Сначала точный поиск по полям, затем всё более свободный.
+  // Сначала пробуем именно то издание, из которого играет трек: название альбома —
+  // хороший различитель студийной записи, live и переизданий. Если этот шаг ничего
+  // подходящего не даст, дальше идёт обычный поиск по полям, затем всё более свободный.
   // Если исполнитель один, второй запрос совпал бы с первым — пропускаем его.
-  const attempts = [{ track_name: track.title, artist_name: track.artist }];
+  const attempts = [];
+  if (track.album) {
+    attempts.push({ track_name: track.title, artist_name: track.artist, album_name: track.album });
+  }
+  attempts.push({ track_name: track.title, artist_name: track.artist });
   if (firstArtist(track.artist) !== track.artist) {
     attempts.push({ track_name: track.title, artist_name: firstArtist(track.artist) });
   }
@@ -133,20 +196,28 @@ async function findLyrics(track, onLog = () => {}) {
   let best = null;
   let bestScore = -Infinity;
   let failures = 0;
+  let timedOut = false;
+  // Потолок времени (если включён долгий поиск) один на все запросы
+  const limits = searchLimits();
+  const deadline = limits.budgetMs === Infinity ? Infinity : Date.now() + limits.budgetMs;
   for (const params of attempts) {
     const query = Object.entries(params).map(([k, v]) => `${k}=«${v}»`).join(' ');
     let items;
     try {
-      items = await searchLrclib(params);
+      items = await searchLrclib(params, limits, deadline, (retry, delay) => {
+        onLog(`${query} → 503, повтор ${retry} из ${limits.attempts - 1} через ${delay / 1000} с`);
+      });
     } catch (e) {
       // Сбой одного запроса — не повод бросать поиск: следующий может пройти
       failures++;
       onLog(`${query} → ошибка: ${e.message}`);
+      if (e.budgetExhausted) { timedOut = true; break; } // время вышло — новые запросы не начинаем
       continue;
     }
     onLog(`${query} → записей: ${items.length}`);
     for (const item of items) {
       const s = score(item, track);
+      onLog(describeItem(item, s));
       if (s > bestScore) {
         best = item;
         bestScore = s;
@@ -157,7 +228,8 @@ async function findLyrics(track, onLog = () => {}) {
   // Ошибку показываем, только если не прошёл ни один запрос — иначе это просто «не нашли»
   if (failures === attempts.length) throw new Error('LRCLIB не ответил ни на один запрос');
   if (!best || bestScore < MIN_SCORE) {
-    onLog(best ? `подходящей записи нет: лучшая ${best.id}, балл ${bestScore} из нужных ${MIN_SCORE}` : 'ничего не найдено');
+    const nothing = timedOut ? 'поиск прерван: вышло время' : 'ничего не найдено';
+    onLog(best ? `подходящей записи нет: лучшая ${best.id}, балл ${bestScore} из нужных ${MIN_SCORE}` : nothing);
     return null;
   }
 

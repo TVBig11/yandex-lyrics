@@ -21,6 +21,30 @@
 
 * { box-sizing: border-box; }
 
+/* Firefox в боковой панели по умолчанию не даёт выделять текст — включаем явно.
+   Повышенная специфичность и !important нужны, чтобы перебить extension.css,
+   который браузер подключает к панелям. В Chrome это ничего не меняет. */
+html body,
+html body * {
+  -moz-user-select: text !important;
+  user-select: text !important;
+}
+
+.title,
+.artist,
+.album,
+.state,
+.lyrics,
+.lyrics-status,
+.lyrics-source,
+.translation-status,
+.timings-status,
+.position-debug,
+.debug pre,
+.empty {
+  cursor: text;
+}
+
 body {
   margin: 0;
   padding: 12px;
