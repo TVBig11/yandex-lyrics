@@ -123,6 +123,8 @@ node build-chrome.js
 - Email: [tobvlad@gmail.com](mailto:tobvlad@gmail.com)
 - Issues: GitHub-репозиторий проекта (после публикации).
 
+Расширение создано с помощью агентских сред Claude Code и DeepSeek.
+
 ---
 
 # Lyrics Translation into Russian for Yandex Music
@@ -245,3 +247,5 @@ No license is specified yet. Before publishing on AMO, choose a license (for exa
 
 - Email: [tobvlad@gmail.com](mailto:tobvlad@gmail.com)
 - Issues: the project’s GitHub repository (after publication).
+
+The extension was created with the help of the Claude Code and DeepSeek agentic environments.
