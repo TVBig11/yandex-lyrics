@@ -5,8 +5,10 @@
   "description": "Показывает текст песни, играющей в Яндекс Музыке, с переводом и подсветкой строк.",
   "minimum_chrome_version": "116",
   "icons": {
-    "48": "icons/icon.svg",
-    "96": "icons/icon.svg"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "permissions": [
     "storage",
@@ -38,7 +40,12 @@
   },
   "action": {
     "default_title": "Текст песни",
-    "default_icon": "icons/icon.svg"
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "side_panel": {
     "default_path": "sidebar/sidebar.html"
